@@ -3,9 +3,16 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 // Every event the app records, named once. The server writes them and `bun run stats` reads them,
-// so both import this list instead of typing the strings. Add your product's events here.
-export const EVENT_TYPES = ["opened"] as const;
+// so both import this list instead of typing the strings.
+export const EVENT_TYPES = ["note_captured", "old_note_opened"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
+
+// Columns added to `events` after it was first created. Each is added to any database that lacks it,
+// so a fresh database and one made by an earlier version end up with the same table.
+const ADDED_EVENT_COLUMNS = [
+  ["note", "TEXT"], // the note's id
+  ["date", "TEXT"], // the local date it happened, YYYY-MM-DD
+] as const;
 
 // One SQLite file holds the app's data. Tables are created here, and schema changes
 // are additive: add a table or a column, never drop or rename one.
@@ -18,19 +25,32 @@ export function openDb(path: string): Database {
     type TEXT NOT NULL,
     at TEXT NOT NULL
   );`);
+  const have = new Set((db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name));
+  for (const [name, type] of ADDED_EVENT_COLUMNS) {
+    if (!have.has(name)) db.exec(`ALTER TABLE events ADD COLUMN ${name} ${type};`);
+  }
   return db;
 }
 
-export function recordEvent(db: Database, type: EventType, at = new Date()): void {
-  db.query("INSERT INTO events (type, at) VALUES (?, ?)").run(type, at.toISOString());
+/** Records that `type` happened to `note` on the local `date` (YYYY-MM-DD, supplied by the caller). */
+export function recordEvent(db: Database, type: EventType, note: string, date: string, at = new Date()): void {
+  db.query("INSERT INTO events (type, at, note, date) VALUES (?, ?, ?, ?)").run(type, at.toISOString(), note, date);
 }
 
-/** How many events of each type were recorded. Types with none still appear, with 0. */
-export function countEvents(db: Database): Record<EventType, number> {
-  const counts = Object.fromEntries(EVENT_TYPES.map((t) => [t, 0])) as Record<EventType, number>;
-  const rows = db.query("SELECT type, COUNT(*) AS n FROM events GROUP BY type").all() as { type: string; n: number }[];
-  for (const row of rows) {
-    if ((EVENT_TYPES as readonly string[]).includes(row.type)) counts[row.type as EventType] = row.n;
+/** One local date's count of each event type. */
+export type DayCounts = { date: string } & Record<EventType, number>;
+
+/** Events of each type per local date, one row per given date in the same order, with 0 where none happened. */
+export function dailyCounts(db: Database | null, dates: string[]): DayCounts[] {
+  const rows = dates.map((date) => ({ date, ...Object.fromEntries(EVENT_TYPES.map((t) => [t, 0])) }) as DayCounts);
+  if (!db) return rows;
+  const byDate = new Map(rows.map((r) => [r.date, r]));
+  const found = db
+    .query(`SELECT date, type, COUNT(*) AS n FROM events WHERE date IN (${dates.map(() => "?").join(",")}) GROUP BY date, type`)
+    .all(...dates) as { date: string; type: string; n: number }[];
+  for (const { date, type, n } of found) {
+    const row = byDate.get(date);
+    if (row && (EVENT_TYPES as readonly string[]).includes(type)) row[type as EventType] = n;
   }
-  return counts;
+  return rows;
 }
