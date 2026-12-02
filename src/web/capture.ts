@@ -1,0 +1,24 @@
+// Sends one capture to the server and turns every outcome into a value the screen can show.
+
+export type Note = { name: string; content: string };
+
+export type CaptureResult = { ok: true; note: Note } | { ok: false; error: string };
+
+/** Saves `text` into today's note. An unreachable server or a refused save comes back as `{ ok: false, error }`. */
+export async function submitCapture(text: string, send: typeof fetch = fetch): Promise<CaptureResult> {
+  let res: Response;
+  try {
+    res = await send("/api/notes/today/captures", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+  } catch {
+    return { ok: false, error: "Couldn't reach the app. Your text is still here; press Enter to try again." };
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    return { ok: false, error: typeof body?.error === "string" ? body.error : `Save failed (${res.status})` };
+  }
+  return { ok: true, note: await res.json() };
+}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
@@ -70,4 +70,17 @@ test("today's note is read back from the file after a restart", async () => {
 
 test("a capture without string text is refused", async () => {
   expect((await capture(createApp(db, dir, at), { text: 42 })).status).toBe(400);
+});
+
+test("an empty or whitespace-only capture is not saved", async () => {
+  const app = createApp(db, dir, at);
+  expect((await capture(app, { text: "" })).status).toBe(400);
+  expect((await capture(app, { text: "  \n\t " })).status).toBe(400);
+  expect(existsSync(join(dir, "notes", "2026-11-12.md"))).toBe(false);
+});
+
+test("a write that errors is reported as a failure, not a save", async () => {
+  // a folder where the note should be: writing it throws, on every OS
+  mkdirSync(join(dir, "notes", "2026-11-12.md"), { recursive: true });
+  expect((await capture(createApp(db, dir, at), { text: "lost?" })).status).toBe(500); // Hono logs the error to stderr
 });

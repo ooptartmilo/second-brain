@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { type Note, submitCapture } from "./capture";
 import { CAPTURE_KEY, isCaptureKey } from "./captureKey";
-
-type Note = { name: string; content: string };
 
 // The home screen: today's daily note, and the capture box the capture key opens.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const saving = useRef(false); // a ref, not state: two Enters in one tick must not both send
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -31,14 +32,14 @@ export function App() {
   }, [capturing]);
 
   async function save() {
-    const res = await fetch("/api/notes/today/captures", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (!res.ok) return; // keeps the typed text; showing the failure is the next slice
-    setNote(await res.json());
+    if (saving.current) return;
+    saving.current = true;
+    const result = await submitCapture(text);
+    saving.current = false;
+    if (!result.ok) return setError(result.error); // the typed text and the open box stay as they are
+    setNote(result.note);
     setText("");
+    setError(null);
     setCapturing(false);
   }
 
@@ -50,13 +51,24 @@ export function App() {
           ref={input}
           aria-label="Capture a thought"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") void save();
-            if (e.key === "Escape") setCapturing(false);
+            if (e.key === "Escape") {
+              setCapturing(false);
+              setError(null); // the message speaks to the open box; it goes when the box does
+            }
           }}
           style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
         />
+      )}
+      {error && (
+        <p role="alert" style={{ color: "#b00020" }}>
+          {error}
+        </p>
       )}
       <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{note?.content}</pre>
     </main>
