@@ -69,11 +69,18 @@ test("a write that errors is reported as a failure, not a save", async () => {
 });
 
 test("each capture adds 1 to today's note_captured, by local date", async () => {
-  const app = createApp(db, dir, at);
-  await capture(app, { text: "one" });
-  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
-  await capture(app, { text: "two" });
-  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 2, old_note_opened: 0 }]);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // deleting TZ would not switch the zone back
+  // bun test runs in UTC, where local and UTC dates agree. In Los Angeles, 23:30 on the 12th is the 13th in UTC.
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const app = createApp(db, dir, () => new Date(2026, 10, 12, 23, 30));
+    await capture(app, { text: "one" });
+    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
+    await capture(app, { text: "two" });
+    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 2, old_note_opened: 0 }]);
+  } finally {
+    process.env.TZ = zone;
+  }
 });
 
 test("a capture still succeeds, and logs, when its event can't be recorded", async () => {
