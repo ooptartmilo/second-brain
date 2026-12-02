@@ -12,12 +12,17 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "notes-test-"));
 });
 
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // deleting TZ would not switch the zone back
+
 afterEach(() => {
+  process.env.TZ = zone;
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the first capture creates today's note with its header", () => {
-  appendCapture(dir, "hello", now);
+test("the first capture creates today's note with its header, in local date and time", () => {
+  // bun test runs in UTC, where local and UTC agree. Kiritimati is UTC+14: local 09:05 on the 12th is 19:05 on the 11th in UTC.
+  process.env.TZ = "Pacific/Kiritimati";
+  appendCapture(dir, "hello", new Date(2026, 10, 12, 9, 5));
   expect(readFileSync(file(), "utf8")).toBe("# 2026-11-12\n\n- 09:05 hello\n");
 });
 
