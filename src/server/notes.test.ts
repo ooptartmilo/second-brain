@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { appendCapture, notePath, readDailyNote } from "./notes";
+
+let dir: string;
+const now = new Date(2026, 10, 12, 9, 5); // local time
+const file = () => join(dir, "notes", "2026-11-12.md");
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "notes-test-"));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("the first capture creates today's note with its header", () => {
+  appendCapture(dir, "hello", now);
+  expect(readFileSync(file(), "utf8")).toBe("# 2026-11-12\n\n- 09:05 hello\n");
+});
+
+test("captures append, and what was in the note stays byte for byte", () => {
+  appendCapture(dir, "one", now);
+  const before = readFileSync(file(), "utf8");
+  const note = appendCapture(dir, "two", new Date(2026, 10, 12, 23, 59));
+  expect(note.content).toBe(`${before}- 23:59 two\n`);
+  expect(readFileSync(file(), "utf8")).toBe(note.content);
+});
+
+test("a note edited by hand without a final newline keeps its last line", () => {
+  mkdirSync(join(dir, "notes"));
+  writeFileSync(file(), "# 2026-11-12\n\nmy own words");
+  appendCapture(dir, "hello", now);
+  expect(readFileSync(file(), "utf8")).toBe("# 2026-11-12\n\nmy own words\n- 09:05 hello\n");
+});
+
+test("a capture with newlines stays one line", () => {
+  appendCapture(dir, "a\nb\r\nc", now);
+  expect(readFileSync(file(), "utf8")).toBe("# 2026-11-12\n\n- 09:05 a b c\n");
+});
+
+test("reading a note that does not exist yet shows its header and creates nothing", () => {
+  expect(readDailyNote(dir, now)).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n" });
+  expect(existsSync(join(dir, "notes"))).toBe(false);
+});
+
+test("note paths outside the notes folder are refused", () => {
+  expect(notePath(dir, "2026-11-12")).toBe(resolve(dir, "notes", "2026-11-12.md"));
+  expect(() => notePath(dir, "../evil")).toThrow();
+  expect(() => notePath(dir, "sub/evil")).toThrow();
+  expect(() => notePath(dir, resolve(dir, "evil"))).toThrow();
+});

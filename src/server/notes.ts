@@ -1,0 +1,53 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+// The markdown notes under <DATA_DIR>/notes/ are the source of truth. This module is the only
+// code that touches that folder, and it only ever appends to a note or creates a new one.
+
+export type Note = { name: string; content: string };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Today's daily note name, `YYYY-MM-DD`, in local time (never toISOString, which is UTC). */
+export function dailyNoteName(now: Date): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** `HH:MM`, local, 24-hour. */
+export function localTime(now: Date): string {
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+function notesDir(dataDir: string): string {
+  return resolve(dataDir, "notes");
+}
+
+/** The file for a note name. Refuses anything that is not a file directly in <DATA_DIR>/notes/. */
+export function notePath(dataDir: string, name: string): string {
+  const dir = notesDir(dataDir);
+  const path = resolve(dir, `${name}.md`);
+  if (dirname(path) !== dir) throw new Error(`Note name outside the notes folder: ${name}`);
+  return path;
+}
+
+const header = (name: string) => `# ${name}\n`;
+
+/** Today's note as it is on disk, or just its header if nothing has been captured yet. Never creates a file. */
+export function readDailyNote(dataDir: string, now: Date): Note {
+  const name = dailyNoteName(now);
+  const path = notePath(dataDir, name);
+  return { name, content: existsSync(path) ? readFileSync(path, "utf8") : header(name) };
+}
+
+/** Appends `- HH:MM <text>` to today's note, creating it with its header first. Returns the note. */
+export function appendCapture(dataDir: string, text: string, now: Date): Note {
+  const name = dailyNoteName(now);
+  const path = notePath(dataDir, name);
+  mkdirSync(notesDir(dataDir), { recursive: true });
+  let prefix = "";
+  if (!existsSync(path)) prefix = `${header(name)}\n`;
+  else if (!readFileSync(path, "utf8").endsWith("\n")) prefix = "\n"; // edited by hand without a final newline
+  const line = `- ${localTime(now)} ${text.replace(/\r?\n/g, " ")}\n`;
+  appendFileSync(path, prefix + line);
+  return readDailyNote(dataDir, now);
+}
