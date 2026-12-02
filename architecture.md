@@ -25,7 +25,7 @@
 
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
-  - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`. Each capture appends one line: `- HH:MM <text>` (local time).
+  - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`. Each capture appends one line: `- HH:MM <text>` (local time). A blank capture is refused and writes nothing.
   - A titled note (Phase 3) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
   - A note's created date: the date in a daily note's name; for a titled note, the date it was first created, recorded in SQLite.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:

@@ -13,6 +13,7 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
   app.post("/api/notes/today/captures", async (c) => {
     const body = await c.req.json().catch(() => null);
     if (typeof body?.text !== "string") return c.json({ error: "text must be a string" }, 400);
+    if (body.text.trim() === "") return c.json({ error: "nothing to capture" }, 400);
     return c.json(appendCapture(dataDir, body.text, now()));
   });
   return app;
