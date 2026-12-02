@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { createApp } from "./app";
-import { openDb, recordEvent } from "./db";
+import { dailyCounts, openDb, recordEvent } from "./db";
 
 let dir: string;
 let db: Database;
@@ -23,23 +23,6 @@ test("health answers ok", async () => {
   const res = await createApp(db, dir).request("/health");
   expect(res.status).toBe(200);
   expect(await res.text()).toBe("ok");
-});
-
-test("events are counted by type, with zeros for types not seen", async () => {
-  expect(await (await createApp(db, dir).request("/api/events/count")).json()).toEqual({ opened: 0 });
-  recordEvent(db, "opened");
-  recordEvent(db, "opened");
-  expect(await (await createApp(db, dir).request("/api/events/count")).json()).toEqual({ opened: 2 });
-});
-
-test("stats prints the same format with no database at all", () => {
-  const empty = mkdtempSync(join(tmpdir(), "stats-test-"));
-  try {
-    const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: empty }, stdout: "pipe" });
-    expect(p.stdout.toString().trim()).toBe("opened 0");
-  } finally {
-    rmSync(empty, { recursive: true, force: true });
-  }
 });
 
 const at = () => new Date(2026, 10, 12, 9, 5); // fixed local time, so the tests can't flake at midnight
@@ -83,4 +66,39 @@ test("a write that errors is reported as a failure, not a save", async () => {
   // a folder where the note should be: writing it throws, on every OS
   mkdirSync(join(dir, "notes", "2026-11-12.md"), { recursive: true });
   expect((await capture(createApp(db, dir, at), { text: "lost?" })).status).toBe(500); // Hono logs the error to stderr
+});
+
+test("each capture adds 1 to today's note_captured, by local date", async () => {
+  const app = createApp(db, dir, at);
+  await capture(app, { text: "one" });
+  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
+  await capture(app, { text: "two" });
+  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 2, old_note_opened: 0 }]);
+});
+
+test("a capture still succeeds, and logs, when its event can't be recorded", async () => {
+  const app = createApp(db, dir, at);
+  db.close(); // recording the event now throws
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await capture(app, { text: "kept" });
+    expect(res.status).toBe(200);
+    expect(readFileSync(join(dir, "notes", "2026-11-12.md"), "utf8")).toBe("# 2026-11-12\n\n- 09:05 kept\n");
+    expect(logged).toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+    db = openDb(join(dir, "app.db")); // so afterEach has an open handle to close
+  }
+});
+
+test("a database made before events had a note and date gains them, keeping old rows uncounted", () => {
+  db.close();
+  const path = join(dir, "old.db");
+  const old = new Database(path, { create: true });
+  old.exec("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, at TEXT NOT NULL);");
+  old.query("INSERT INTO events (type, at) VALUES ('note_captured', ?)").run(new Date().toISOString());
+  old.close();
+  db = openDb(path);
+  recordEvent(db, "note_captured", "2026-11-12", "2026-11-12");
+  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
 });
