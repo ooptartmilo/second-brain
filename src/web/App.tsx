@@ -21,7 +21,6 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!isCaptureKey(e)) return;
       e.preventDefault();
-      setError(null);
       setCapturing(true);
     };
     window.addEventListener("keydown", onKey);
@@ -58,7 +57,10 @@ export function App() {
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") void save();
-            if (e.key === "Escape") setCapturing(false);
+            if (e.key === "Escape") {
+              setCapturing(false);
+              setError(null); // the message speaks to the open box; it goes when the box does
+            }
           }}
           style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
         />

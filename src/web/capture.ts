@@ -4,7 +4,7 @@ export type Note = { name: string; content: string };
 
 export type CaptureResult = { ok: true; note: Note } | { ok: false; error: string };
 
-/** Saves `text` into today's note. Never throws: a failure comes back as `{ ok: false, error }`. */
+/** Saves `text` into today's note. An unreachable server or a refused save comes back as `{ ok: false, error }`. */
 export async function submitCapture(text: string, send: typeof fetch = fetch): Promise<CaptureResult> {
   let res: Response;
   try {

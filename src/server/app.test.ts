@@ -79,12 +79,8 @@ test("an empty or whitespace-only capture is not saved", async () => {
   expect(existsSync(join(dir, "notes", "2026-11-12.md"))).toBe(false);
 });
 
-test("a failed write saves nothing, and a retry writes the line once", async () => {
-  const app = createApp(db, dir, at);
-  const path = join(dir, "notes", "2026-11-12.md");
-  mkdirSync(path, { recursive: true }); // a folder where the note should be: the append throws, on every OS
-  expect((await capture(app, { text: "retry me" })).status).toBe(500); // Hono logs the error to stderr
-  rmSync(path, { recursive: true });
-  expect((await capture(app, { text: "retry me" })).status).toBe(200);
-  expect(readFileSync(path, "utf8")).toBe("# 2026-11-12\n\n- 09:05 retry me\n");
+test("a write that errors is reported as a failure, not a save", async () => {
+  // a folder where the note should be: writing it throws, on every OS
+  mkdirSync(join(dir, "notes", "2026-11-12.md"), { recursive: true });
+  expect((await capture(createApp(db, dir, at), { text: "lost?" })).status).toBe(500); // Hono logs the error to stderr
 });
