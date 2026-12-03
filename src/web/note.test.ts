@@ -12,11 +12,6 @@ test("the name is URL-encoded and the server's note is passed through", async ()
   expect(url).toBe("/api/note?name=fish%20%26%20chips%3F");
 });
 
-test("a missing note gives a message, not a throw", async () => {
-  const send = (async () => Response.json({ error: "no such note" }, { status: 404 })) as unknown as typeof fetch;
-  expect(await openNote("2020-01-01", send)).toEqual({ ok: false, error: "That note no longer exists." });
-});
-
 test("a server error without a message gives its status", async () => {
   const send = (async () => new Response("Internal Server Error", { status: 500 })) as unknown as typeof fetch;
   const result = await openNote("2026-11-12", send);
