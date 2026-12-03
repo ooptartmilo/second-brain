@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 
 // The markdown notes under <DATA_DIR>/notes/ are the source of truth. This module is the only
 // code that touches that folder, and it only ever appends to a note or creates a new one.
@@ -37,6 +37,15 @@ export function readDailyNote(dataDir: string, now: Date): Note {
   const name = dailyNoteName(now);
   const path = notePath(dataDir, name);
   return { name, content: existsSync(path) ? readFileSync(path, "utf8") : header(name) };
+}
+
+/** Every note on disk: each `*.md` file directly in <DATA_DIR>/notes/. None when the folder doesn't exist yet. Only reads. */
+export function listNotes(dataDir: string): Note[] {
+  const dir = notesDir(dataDir);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && extname(e.name) === ".md")
+    .map((e) => ({ name: e.name.slice(0, -".md".length), content: readFileSync(join(dir, e.name), "utf8") }));
 }
 
 /** Appends `- HH:MM <text>` to today's note, creating it with its header first. Returns the note. */
