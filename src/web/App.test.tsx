@@ -45,6 +45,6 @@ test("a capture shows at once in the open search results", async () => {
   fireEvent.change(box, { target: { value: "saw a zebra today" } });
   fireEvent.keyDown(box, { key: "Enter" });
 
-  // In the results list, not just today's note below it, which shows the line either way.
-  expect(await screen.findByText(/saw a zebra today/, { selector: "li" })).toBeTruthy();
+  // A result's button, not just today's note below it, which shows the line either way.
+  expect(await screen.findByRole("button", { name: /saw a zebra today/ })).toBeTruthy();
 });
