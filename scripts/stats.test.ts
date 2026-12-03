@@ -8,6 +8,10 @@ import { formatStats, lastDays } from "./stats";
 
 let dir: string;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// The script runs in its own process and only sees a zone passed in its env: setting process.env.TZ here
+// changes this process's zone but is not copied by {...process.env}. Kiritimati is UTC+14, so its date
+// differs from UTC's for most of the day.
+const scriptZone = "Pacific/Kiritimati";
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "stats-test-"));
@@ -19,7 +23,7 @@ afterEach(() => {
 });
 
 const runStats = () => {
-  const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: dir }, stdout: "pipe" });
+  const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: dir, TZ: scriptZone }, stdout: "pipe" });
   return { code: p.exitCode, lines: p.stdout.toString().trimEnd().split(/\r?\n/) };
 };
 
@@ -31,6 +35,14 @@ test("the 14 local days end today, oldest first, across a month end and a DST ch
   expect(days[13]).toBe("2026-03-15");
   expect(new Set(days).size).toBe(14);
   expect(lastDays(new Date(2026, 2, 3)).slice(0, 2)).toEqual(["2026-02-18", "2026-02-19"]);
+});
+
+test("the 14 days are local dates, not UTC dates", () => {
+  // Kiritimati is UTC+14: 12:00 UTC on 2026-03-15 is 02:00 on the 16th there.
+  process.env.TZ = "Pacific/Kiritimati";
+  const days = lastDays(new Date("2026-03-15T12:00:00Z"));
+  expect(days[13]).toBe("2026-03-16");
+  expect(days[0]).toBe("2026-03-03");
 });
 
 test("stats prints a row per day and the two summary lines, exactly", () => {
@@ -51,6 +63,7 @@ test("stats prints a row per day and the two summary lines, exactly", () => {
 });
 
 test("with no database yet, stats prints 14 zero rows and zero totals, exits 0, and creates nothing", () => {
+  process.env.TZ = scriptZone;
   const { code, lines } = runStats();
   expect(code).toBe(0);
   expect(lines).toHaveLength(17); // header, 14 days, 2 summary lines
@@ -64,6 +77,7 @@ test("with no database yet, stats prints 14 zero rows and zero totals, exits 0, 
 });
 
 test("stats reads today's captures from <DATA_DIR>/app.db", () => {
+  process.env.TZ = scriptZone;
   const db = openDb(join(dir, "app.db"));
   const today = dailyNoteName(new Date());
   recordEvent(db, "note_captured", today, today);
