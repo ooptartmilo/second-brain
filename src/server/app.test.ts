@@ -335,3 +335,56 @@ test("a capture into a titled note that is empty, missing or outside the notes f
   expect(readdirSync(join(dir, "notes"))).toEqual(["Some Title.md"]);
   expect(dailyCounts(db, ["2026-11-12"])[0]?.note_captured).toBe(0);
 });
+
+type Picked = { name: string; line: string }[];
+const resurfaced = async (app: ReturnType<typeof createApp>) => ((await (await app.request("/api/resurfaced")).json()) as { notes: Picked }).notes;
+const tenDaysAgo = () => new Date(2026, 9, 31, 9, 0); // 2026-10-31, against `at`'s 2026-11-12
+const oldDailies = (n: number) => Array.from({ length: n }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
+const filesNow = () => readdirSync(join(dir, "notes")).map((f) => [f, readFileSync(join(dir, "notes", f), "utf8")]);
+
+test("with no old notes, resurfacing shows none", async () => {
+  writeNote("2026-11-12"); // today's
+  writeNote("2026-11-05"); // 7 days old is not old
+  expect(await resurfaced(createApp(db, dir, at))).toEqual([]);
+});
+
+test("with 2 old notes, resurfacing shows both: a titled note made 10 days ago counts, one made today does not", async () => {
+  writeNote("2026-10-01");
+  await follow(createApp(db, dir, tenDaysAgo), "Long Ago");
+  const app = createApp(db, dir, at);
+  await follow(app, "Made Today");
+  await capture(app, { text: "today's line" });
+  const picked = await resurfaced(app);
+  expect(picked.map((p) => p.name).sort()).toEqual(["2026-10-01", "Long Ago"]);
+  expect(picked.find((p) => p.name === "2026-10-01")?.line).toBe("- 09:00 old thought");
+});
+
+test("with 10 old notes, resurfacing shows exactly 3, the same after a restart and different the next day, and writes nothing", async () => {
+  oldDailies(10).forEach(writeNote);
+  const before = filesNow();
+  const picked = await resurfaced(createApp(db, dir, at));
+  expect(picked).toHaveLength(3);
+  for (const p of picked) expect(oldDailies(10)).toContain(p.name);
+  expect(await resurfaced(createApp(db, dir, () => new Date(2026, 10, 12, 23, 59)))).toEqual(picked);
+
+  db.close();
+  db = openDb(join(dir, "app.db"));
+  expect(await resurfaced(createApp(db, dir, at))).toEqual(picked);
+
+  const nextDay = await resurfaced(createApp(db, dir, () => new Date(2026, 10, 13, 9, 0)));
+  expect(nextDay).toHaveLength(3);
+  expect(nextDay.map((p) => p.name).sort()).not.toEqual(picked.map((p) => p.name).sort());
+
+  expect(filesNow()).toEqual(before);
+  expect(db.query("SELECT COUNT(*) AS n FROM events").get()).toEqual({ n: 0 });
+});
+
+test("opening a resurfaced note adds 1 to today's old_note_opened, once", async () => {
+  oldDailies(10).forEach(writeNote);
+  const app = createApp(db, dir, at);
+  const [first] = await resurfaced(app);
+  expect(opened("2026-11-12")).toBe(0);
+  await app.request(`/api/note?name=${encodeURIComponent(first!.name)}`);
+  await app.request(`/api/note?name=${encodeURIComponent(first!.name)}`);
+  expect(opened("2026-11-12")).toBe(1);
+});

@@ -15,13 +15,13 @@
 
 ## Shape
 - Browser UI -> HTTP API under `/api` -> markdown files and one SQLite file.
-- `src/server/app.ts`: the API routes under `/api`, plus `/health`.
+- `src/server/app.ts`: the API routes under `/api`, plus `/health`. `GET /api/resurfaced` answers today's pick of old notes and writes nothing; opening one goes through `GET /api/note` like any note.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files, and reads any note by name (`GET /api/note?name=`). A capture (`POST /api/captures`) appends to today's daily note, or to the note on screen by name; it never creates a titled note. The only code that touches the notes folder. Also creates a titled note when a `[[link]]` is followed (`POST /api/notes {title}`), never rewriting one that exists, and owns the title-to-file-name rule. Also the one place a note's created date and the "old" rule live; opening an old note, by name or by a link, records `old_note_opened`.
+- `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files, and reads any note by name (`GET /api/note?name=`). A capture (`POST /api/captures`) appends to today's daily note, or to the note on screen by name; it never creates a titled note. The only code that touches the notes folder. Also creates a titled note when a `[[link]]` is followed (`POST /api/notes {title}`), never rewriting one that exists, and owns the title-to-file-name rule. Also the one place a note's created date and the "old" rule live; opening an old note, by name or by a link, records `old_note_opened`. Also owns the daily resurfacing pick (`resurfaceOldNotes`), which only reads.
 - `src/server/search.ts` (new in Phase 2): the search index (the `note_text` table), rebuilt from the files in `createApp` on every start and updated on each capture. The one place the matching rule lives: the trimmed query as a case-insensitive substring, with each note's first matching line. Also answers backlinks from the same `note_text`: every note the API returns carries `backlinks`, the notes whose text has a `[[link]]` (by `links.ts`'s rule) whose title names it (by `notes.ts`'s title-to-name rule).
 - `src/links.ts` (new in Phase 3): the one place the `[[...]]` link rule lives. Pure and import-free, shared by the UI and the server.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
+- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then "From your past" (today's 3 old notes, each opening like a search result), then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code.
 
@@ -35,7 +35,7 @@
   - Phase 2: a search index of note text, rebuilt from the files on start and updated on each capture.
   - Phase 3: links between notes have no table of their own: backlinks are found at read time from the search index's copy of note text, so they are rebuilt and updated with it.
 - "Old" means a note created more than 7 days before the day it is opened. `old_note_opened` is written at most once per note per day.
-- Resurfacing (Phase 4) picks 3 old notes at random with the local date as the seed, so the list is stable all day and across restarts.
+- Resurfacing (Phase 4) picks 3 old notes at random with the local date as the seed, so the list is stable all day and across restarts. Each old note is ranked by a SHA-256 of the local date and its name; nothing is stored, so the next day is a fresh draw (which can, rarely, repeat the same 3).
 
 ## `bun run stats` output
 Prints, for the 14 local days ending today:

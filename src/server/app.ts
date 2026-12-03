@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { lastEventDate, recordEvent, recordEventOncePerDay } from "./db";
-import { appendCapture, createTitledNote, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
+import { appendCapture, createTitledNote, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote, resurfaceOldNotes } from "./notes";
 import { backlinksTo, indexNote, rebuildSearchIndex, searchNotes } from "./search";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
@@ -76,6 +76,10 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
     recordIfOld(note, t);
     return c.json(withBacklinks(note));
   });
+  // Today's notes from the past. Only reads: opening one counts through GET /api/note, like any other note.
+  app.get("/api/resurfaced", (c) =>
+    c.json({ notes: resurfaceOldNotes(listNotes(dataDir), now(), (name) => lastEventDate(db, "note_created", name)) }),
+  );
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));
   // A capture goes into the note named in the body, or into today's note when no name is given.
   app.post("/api/captures", async (c) => {

@@ -3,10 +3,11 @@ import { type Note, submitCapture } from "./capture";
 import { CAPTURE_KEY, isBackKey, isCaptureKey } from "./captureKey";
 import { splitLinks } from "../links";
 import { followLink, loadToday, openNote, type OpenResult } from "./note";
+import { loadResurfaced, type ResurfacedResponse } from "./resurfaced";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box, today's daily note (or a note opened from search or a [[link]]), and the capture box
-// the capture key opens, which saves into the note on screen. Notes are only ever appended to, never edited.
+// The home screen: the search box, "From your past" (today's old notes), today's daily note (or a note opened from search
+// or a [[link]]), and the capture box the capture key opens, which saves into the note on screen. Notes are only ever appended to, never edited.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null); // shown only while no note is held, so a capture replaces it
@@ -23,12 +24,17 @@ export function App() {
   const [openError, setOpenError] = useState<string | null>(null);
   const latestOpen = useRef<string | null>(null); // only the last result clicked is shown
   const back = useRef<HTMLButtonElement>(null);
+  const [past, setPast] = useState<ResurfacedResponse | null>(null); // null while loading
 
   useEffect(() => {
     void loadToday().then((result) => {
       if (!result.ok) return setLoadError(result.error);
       setNote((shown) => shown ?? result.note); // a capture that answered first is newer
     });
+  }, []);
+
+  useEffect(() => {
+    void loadResurfaced().then(setPast); // its own request, so its failure never touches today's note
   }, []);
 
   useEffect(() => {
@@ -168,6 +174,7 @@ export function App() {
           {error}
         </p>
       )}
+      {!opened && <FromYourPast past={past} onOpen={open} />}
       {opened ? (
         <>
           <p style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
@@ -216,6 +223,37 @@ function NoteText({ content, onFollow }: { content: string; onFollow: (title: st
         ),
       )}
     </pre>
+  );
+}
+
+// Today's old notes, each opening like a search result (which counts it as an old note opened). Nothing while loading.
+function FromYourPast({ past, onOpen }: { past: ResurfacedResponse | null; onOpen: (name: string) => void }) {
+  if (past === null) return null;
+  if (!past.ok)
+    return (
+      <p role="alert" style={{ color: "#b00020" }}>
+        {past.error}
+      </p>
+    );
+  const n = past.notes.length;
+  return (
+    <section aria-labelledby="from-your-past">
+      <h3 id="from-your-past">From your past</h3>
+      {n === 0 ? (
+        <p style={{ color: "#666" }}>Old notes will appear here once notes are more than a week old.</p>
+      ) : (
+        <ul style={{ paddingLeft: "1.25rem" }}>
+          {past.notes.map((r) => (
+            <li key={r.name}>
+              <button type="button" onClick={() => onOpen(r.name)} style={resultButton}>
+                <strong>{r.name}</strong> {r.line}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {n > 0 && n < 3 && <p style={{ color: "#666" }}>Only {n} old {n === 1 ? "note" : "notes"} so far.</p>}
+    </section>
   );
 }
 
