@@ -86,6 +86,10 @@ export function App() {
     void show(title, () => followLink(title));
   }
 
+  function open(name: string) {
+    void show(name, () => openNote(name));
+  }
+
   function backToToday() {
     latestOpen.current = null;
     setOpened(null);
@@ -112,7 +116,7 @@ export function App() {
         <ul style={{ paddingLeft: "1.25rem" }}>
           {results.map((r) => (
             <li key={r.name}>
-              <button type="button" onClick={() => void show(r.name, () => openNote(r.name))} style={resultButton}>
+              <button type="button" onClick={() => open(r.name)} style={resultButton}>
                 <strong>{r.name}</strong> {r.line}
               </button>
             </li>
@@ -159,13 +163,17 @@ export function App() {
           </p>
           <h2 style={{ overflowWrap: "anywhere" }}>{opened.name}</h2>
           <NoteText content={opened.content} onFollow={follow} />
+          <Backlinks names={opened.backlinks} onOpen={open} />
         </>
       ) : !note && loadError ? (
         <p role="alert" style={{ color: "#b00020" }}>
           {loadError}
         </p>
       ) : (
-        <NoteText content={note?.content ?? ""} onFollow={follow} />
+        <>
+          <NoteText content={note?.content ?? ""} onFollow={follow} />
+          <Backlinks names={note?.backlinks} onOpen={open} />
+        </>
       )}
     </main>
   );
@@ -193,6 +201,31 @@ function NoteText({ content, onFollow }: { content: string; onFollow: (title: st
         ),
       )}
     </pre>
+  );
+}
+
+// The notes that link to the one shown, each opening it. Nothing when none do; an error when they couldn't be read.
+function Backlinks({ names, onOpen }: { names: string[] | null | undefined; onOpen: (name: string) => void }) {
+  if (names === null)
+    return (
+      <p role="alert" style={{ color: "#b00020" }}>
+        Couldn't load backlinks.
+      </p>
+    );
+  if (!names || names.length === 0) return null;
+  return (
+    <section aria-labelledby="backlinks">
+      <h3 id="backlinks">Backlinks</h3>
+      <ul style={{ paddingLeft: "1.25rem" }}>
+        {names.map((name) => (
+          <li key={name}>
+            <button type="button" onClick={() => onOpen(name)} style={resultButton}>
+              {name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
