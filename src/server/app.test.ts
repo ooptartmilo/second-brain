@@ -340,6 +340,7 @@ test("an old titled note opened by other spellings the same day counts once, und
   await follow(createApp(db, dir, () => new Date(2026, 10, 12, 9, 0)), "Python");
   const app = createApp(db, dir, () => new Date(2026, 10, 20, 9, 0));
   for (const name of ["python", "PYTHON"]) expect((await app.request(`/api/note?name=${name}`)).status).toBe(200);
+  expect(db.query("SELECT note FROM events WHERE type = 'old_note_opened'").all()).toEqual([{ note: "Python" }]);
   await follow(app, "pYTHON");
   expect(db.query("SELECT note FROM events WHERE type = 'old_note_opened'").all()).toEqual([{ note: "Python" }]);
 });

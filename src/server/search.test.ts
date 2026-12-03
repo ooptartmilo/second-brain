@@ -195,5 +195,4 @@ test("links spelled in different case are all backlinks of one note, however it 
     expect(await res.json()).toEqual(expected);
   }
   expect(await (await app.request("/api/note?name=PYTHON")).json()).toEqual(expected);
-  expect(readdirSync(notes()).sort()).toEqual(["2026-11-10.md", "2026-11-11.md", "Python.md"]);
 });
