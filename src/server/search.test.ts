@@ -102,12 +102,14 @@ test("search never writes to a note file", async () => {
   expect(snapshot()).toEqual(before);
 });
 
-test("a capture still succeeds, and logs, when the search index can't be updated", async () => {
+test("a capture still succeeds, and logs, when the search index can't be updated or its backlinks read", async () => {
   const app = createApp(db, dir, at);
-  db.exec("DROP TABLE note_text"); // writing the index now throws
+  db.exec("DROP TABLE note_text"); // writing the index, and reading backlinks from it, now throw
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
-    expect((await capture(app, "kept")).status).toBe(200);
+    const res = await capture(app, "kept");
+    expect(res.status).toBe(200);
+    expect((await res.json()).backlinks).toBeNull();
     expect(readFileSync(join(notes(), "2026-11-12.md"), "utf8")).toBe("# 2026-11-12\n\n- 09:05 kept\n");
     expect(logged).toHaveBeenCalled();
     expect(dailyCounts(db, ["2026-11-12"])[0]?.note_captured).toBe(1); // the event is still recorded
@@ -138,4 +140,42 @@ test("with 1,000 notes on disk, a search returns within 500 ms", async () => {
   expect(took).toBeLessThan(500);
   expect(results.map((r) => r.name)).toEqual(expected.reverse());
   expect(results.every((r) => r.line === "- 18:00 the quokka was here")).toBe(true);
+});
+
+const backlinks = async (app: ReturnType<typeof createApp>, name: string) => {
+  const res = await app.request(`/api/note?name=${encodeURIComponent(name)}`);
+  expect(res.status).toBe(200);
+  return (await res.json()).backlinks as string[];
+};
+
+test("a note lists the notes that link to it, newest first, and a note nothing links to lists none", async () => {
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 read [[Some Title]]\n");
+  writeNote("2026-11-11", "# 2026-11-11\n\n- 10:00 more on [[Some Title]]\n");
+  writeNote("Some Title", "# Some Title\n");
+  writeNote("Other", "# Other\n\nnot a link: Some Title, [Some Title]\n");
+  const app = createApp(db, dir, at);
+  expect(await backlinks(app, "Some Title")).toEqual(["2026-11-11", "2026-11-10"]);
+  expect(await backlinks(app, "Other")).toEqual([]);
+});
+
+test("a note linking a title twice, or linking to itself, is listed once", async () => {
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 [[Some Title]] then [[ Some Title ]] again\n");
+  writeNote("Some Title", "# Some Title\n\nsee [[Some Title]] and [[Some Title]]\n");
+  expect(await backlinks(createApp(db, dir, at), "Some Title")).toEqual(["Some Title", "2026-11-10"]);
+});
+
+test("a link added, then removed, in an editor while the app was stopped shows, then stops showing, after a start", async () => {
+  writeNote("Some Title", "# Some Title\n");
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 nothing\n");
+  expect(await backlinks(createApp(db, dir, at), "Some Title")).toEqual([]);
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 [[Some Title]]\n"); // added while stopped
+  expect(await backlinks(createApp(db, dir, at), "Some Title")).toEqual(["2026-11-10"]);
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 nothing\n"); // removed while stopped
+  expect(await backlinks(createApp(db, dir, at), "Some Title")).toEqual([]);
+});
+
+test("a link counts for the note following it opens, so [[a/b]] is a backlink of a-b", async () => {
+  writeNote("a-b", "# a/b\n");
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 [[a/b]]\n");
+  expect(await backlinks(createApp(db, dir, at), "a-b")).toEqual(["2026-11-10"]);
 });
