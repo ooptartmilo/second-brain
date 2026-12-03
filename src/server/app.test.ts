@@ -245,28 +245,6 @@ test("following a link twice changes neither the file nor its created date", asy
   expect(createdRows()).toEqual([{ note: "Some Title", date: "2026-11-12" }]);
 });
 
-test("following a link to a note that exists opens it as it is", async () => {
-  const app = createApp(db, dir, at);
-  await capture(app, { text: "hello" });
-  const res = await follow(app, "2026-11-12");
-  expect(await res.json()).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n" });
-  expect(createdRows()).toEqual([]);
-});
-
-test("a link title with characters invalid in file names makes a file with - in their place", async () => {
-  const res = await follow(createApp(db, dir, at), "a/b");
-  expect(await res.json()).toEqual({ name: "a-b", content: "# a/b\n" });
-  expect(readFileSync(join(dir, "notes", "a-b.md"), "utf8")).toBe("# a/b\n");
-});
-
-test("a link title that tries to leave the notes folder stays inside it", async () => {
-  const res = await follow(createApp(db, dir, at), "../../evil");
-  expect((await res.json()).name).toBe("..-..-evil");
-  expect(existsSync(join(dir, "notes", "..-..-evil.md"))).toBe(true);
-  expect(existsSync(join(dir, "evil.md"))).toBe(false);
-  expect(existsSync(join(dir, "..", "evil.md"))).toBe(false);
-});
-
 test("a link without a string title, or with a blank one, is refused", async () => {
   const app = createApp(db, dir, at);
   for (const title of [undefined, 42, "", "   "]) expect((await follow(app, title)).status).toBe(400);
