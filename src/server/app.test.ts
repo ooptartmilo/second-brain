@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createApp } from "./app";
+import { formatStats, lastDays } from "../../scripts/stats";
 import { dailyCounts, openDb, recordEvent } from "./db";
 
 let dir: string;
@@ -139,4 +140,77 @@ test("opening a note without a name is refused", async () => {
   const app = createApp(db, dir, at);
   expect((await app.request("/api/note")).status).toBe(400);
   expect((await app.request("/api/note?name=")).status).toBe(400);
+});
+
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // deleting TZ would not switch the zone back
+const writeNote = (name: string) => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(dir, "notes", `${name}.md`), `# ${name}\n\n- 09:00 old thought\n`);
+};
+const opened = (date: string) => dailyCounts(db, [date])[0]?.old_note_opened;
+
+test("opening an 8-day-old note records old_note_opened with its name and today's local date", async () => {
+  // Kiritimati is UTC+14: 00:30 on the 20th is still the 19th in UTC, where the note would be only 7 days old.
+  process.env.TZ = "Pacific/Kiritimati";
+  try {
+    writeNote("2026-11-12");
+    const res = await createApp(db, dir, () => new Date(2026, 10, 20, 0, 30)).request("/api/note?name=2026-11-12");
+    expect(res.status).toBe(200);
+    expect(db.query("SELECT type, note, date FROM events").all()).toEqual([
+      { type: "old_note_opened", note: "2026-11-12", date: "2026-11-20" },
+    ]);
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+test("opening a 7-day-old or 6-day-old note records nothing", async () => {
+  // In Los Angeles, 23:30 on the 20th is the 21st in UTC, where the 7-day-old note would look 8 days old.
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    writeNote("2026-11-13");
+    writeNote("2026-11-14");
+    const app = createApp(db, dir, () => new Date(2026, 10, 20, 23, 30));
+    expect((await app.request("/api/note?name=2026-11-13")).status).toBe(200);
+    expect((await app.request("/api/note?name=2026-11-14")).status).toBe(200);
+    expect([opened("2026-11-20"), opened("2026-11-21")]).toEqual([0, 0]);
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+test("an old note counts once per day: again the same day adds nothing, the next day adds 1", async () => {
+  writeNote("2026-11-12");
+  const day1 = createApp(db, dir, () => new Date(2026, 10, 20, 9, 0));
+  await day1.request("/api/note?name=2026-11-12");
+  await day1.request("/api/note?name=2026-11-12");
+  expect(opened("2026-11-20")).toBe(1);
+  await createApp(db, dir, () => new Date(2026, 10, 21, 9, 0)).request("/api/note?name=2026-11-12");
+  expect(opened("2026-11-20")).toBe(1);
+  expect(opened("2026-11-21")).toBe(1);
+});
+
+test("an old note still opens, and logs, when its event can't be recorded", async () => {
+  writeNote("2026-11-12");
+  const app = createApp(db, dir, () => new Date(2026, 10, 20, 9, 0));
+  db.close(); // recording the event now throws
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await app.request("/api/note?name=2026-11-12");
+    expect(res.status).toBe(200);
+    expect((await res.json()).name).toBe("2026-11-12");
+    expect(logged).toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+    db = openDb(join(dir, "app.db")); // so afterEach has an open handle to close
+  }
+});
+
+test("bun run stats shows an opened old note in today's old_opened and the summary line", async () => {
+  const today = new Date(2026, 10, 20, 9, 0);
+  writeNote("2026-11-12");
+  await createApp(db, dir, () => today).request("/api/note?name=2026-11-12");
+  const lines = formatStats(dailyCounts(db, lastDays(today))).split("\n");
+  expect(lines[14]).toBe("2026-11-20  0         1");
+  expect(lines[16]).toBe("old_opened  total=1 days_with_any=1/14");
 });
