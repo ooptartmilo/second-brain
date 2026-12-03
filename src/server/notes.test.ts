@@ -95,13 +95,11 @@ test("listNotes returns no notes when the notes folder doesn't exist yet", () =>
 });
 
 test("a note is old when created more than 7 local days before today; only daily names have a created date", () => {
-  const today = new Date(2026, 10, 20, 12, 0);
-  expect(isOldNote("2026-11-12", today)).toBe(true); // 8 days
-  expect(isOldNote("2026-11-13", today)).toBe(false); // 7 days
-  expect(isOldNote("2026-11-14", today)).toBe(false); // 6 days
-  expect(isOldNote("Ideas", today)).toBe(false);
-  expect(isOldNote("2026-13-45", today)).toBe(false);
+  // the 8/7/6-day boundary in a time zone is proven by the app tests; this one covers what they don't
   const december = new Date(2026, 11, 3, 12, 0); // across a month end
   expect(isOldNote("2026-11-25", december)).toBe(true);
   expect(isOldNote("2026-11-26", december)).toBe(false);
+  // both sort before the cutoff as strings, so only having no created date keeps them from counting
+  expect(isOldNote("1 Ideas", december)).toBe(false);
+  expect(isOldNote("2026-02-30", december)).toBe(false);
 });
