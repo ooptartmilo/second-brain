@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { type Note, submitCapture } from "./capture";
-import { CAPTURE_KEY, isCaptureKey } from "./captureKey";
+import { CAPTURE_KEY, isBackKey, isCaptureKey } from "./captureKey";
+import { openNote } from "./note";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box, today's daily note, and the capture box the capture key opens.
+// The home screen: the search box, today's daily note (or a note opened from search, read-only), and the capture box the capture key opens.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -15,6 +16,10 @@ export function App() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const latestQuery = useRef(""); // an answer to an older query must not replace a newer one's
+  const [opened, setOpened] = useState<Note | null>(null); // shown in place of today's note
+  const [openError, setOpenError] = useState<string | null>(null);
+  const latestOpen = useRef<string | null>(null); // only the last result clicked is shown
+  const back = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     fetch("/api/notes/today")
@@ -24,6 +29,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isBackKey(e)) return backToToday();
       if (!isCaptureKey(e)) return;
       e.preventDefault();
       setCapturing(true);
@@ -36,6 +42,10 @@ export function App() {
     if (capturing) input.current?.focus();
   }, [capturing]);
 
+  useEffect(() => {
+    if (opened) back.current?.focus(); // keyboard users land on the way back
+  }, [opened]);
+
   async function save() {
     if (saving.current) return;
     saving.current = true;
@@ -43,6 +53,7 @@ export function App() {
     saving.current = false;
     if (!result.ok) return setError(result.error); // the typed text and the open box stay as they are
     setNote(result.note);
+    backToToday(); // the capture went to today's note: show it land
     void search(latestQuery.current); // open results come from the server again, so they include the line just saved
     setText("");
     setError(null);
@@ -56,6 +67,21 @@ export function App() {
     if (latestQuery.current !== q) return;
     setSearchError(result.ok ? null : result.error);
     setResults(result.ok ? result.results : []);
+  }
+
+  async function open(name: string) {
+    latestOpen.current = name;
+    const result = await openNote(name);
+    if (latestOpen.current !== name) return;
+    if (!result.ok) return setOpenError(result.error); // whatever was on screen stays
+    setOpened(result.note);
+    setOpenError(null);
+  }
+
+  function backToToday() {
+    latestOpen.current = null;
+    setOpened(null);
+    setOpenError(null);
   }
 
   return (
@@ -77,11 +103,18 @@ export function App() {
       {results.length > 0 && (
         <ul style={{ paddingLeft: "1.25rem" }}>
           {results.map((r) => (
-            <li key={r.name} style={{ overflowWrap: "anywhere" }}>
-              <strong>{r.name}</strong> {r.line}
+            <li key={r.name}>
+              <button type="button" onClick={() => void open(r.name)} style={resultButton}>
+                <strong>{r.name}</strong> {r.line}
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {openError && (
+        <p role="alert" style={{ color: "#b00020" }}>
+          {openError}
+        </p>
       )}
       <p style={{ color: "#666" }}>Press {CAPTURE_KEY} to capture</p>
       {capturing && (
@@ -108,7 +141,34 @@ export function App() {
           {error}
         </p>
       )}
-      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{note?.content}</pre>
+      {opened ? (
+        <>
+          <p style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+            <button ref={back} type="button" onClick={backToToday}>
+              ← Today's note
+            </button>
+            <span style={{ color: "#666" }}>Esc to go back</span>
+          </p>
+          <h2 style={{ overflowWrap: "anywhere" }}>{opened.name}</h2>
+          <pre style={noteText}>{opened.content}</pre>
+        </>
+      ) : (
+        <pre style={noteText}>{note?.content}</pre>
+      )}
     </main>
   );
 }
+
+const noteText = { whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" } as const;
+
+const resultButton = {
+  width: "100%",
+  textAlign: "left",
+  background: "none",
+  border: 0,
+  padding: "0.25rem 0",
+  font: "inherit",
+  color: "inherit",
+  cursor: "pointer",
+  overflowWrap: "anywhere",
+} as const;

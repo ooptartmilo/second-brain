@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isCaptureKey } from "./captureKey";
+import { isBackKey, isCaptureKey } from "./captureKey";
 
 const press = (target: object, key = "c", mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) =>
   isCaptureKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods, target: target as EventTarget });
@@ -21,4 +21,16 @@ test("other keys and modified presses are not the capture key", () => {
   expect(press({ tagName: "BODY" }, "c", { ctrlKey: true })).toBe(false);
   expect(press({ tagName: "BODY" }, "c", { metaKey: true })).toBe(false);
   expect(press({ tagName: "BODY" }, "c", { altKey: true })).toBe(false);
+});
+
+const back = (target: object, key = "Escape", mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) =>
+  isBackKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods, target: target as EventTarget });
+
+test("Escape goes back from the page, but not from a text field, and other keys don't", () => {
+  expect(back({ tagName: "BODY" })).toBe(true);
+  expect(back({ tagName: "BUTTON" })).toBe(true);
+  expect(back({ tagName: "INPUT" })).toBe(false);
+  expect(back({ tagName: "DIV", isContentEditable: true })).toBe(false);
+  expect(back({ tagName: "BODY" }, "Backspace")).toBe(false);
+  expect(back({ tagName: "BODY" }, "Escape", { ctrlKey: true })).toBe(false);
 });

@@ -22,21 +22,34 @@ function notesDir(dataDir: string): string {
   return resolve(dataDir, "notes");
 }
 
+/** A note name that would resolve outside <DATA_DIR>/notes/. */
+export class NoteNameError extends Error {}
+
 /** The file for a note name. Refuses anything that is not a file directly in <DATA_DIR>/notes/. */
 export function notePath(dataDir: string, name: string): string {
   const dir = notesDir(dataDir);
   const path = resolve(dir, `${name}.md`);
-  if (dirname(path) !== dir) throw new Error(`Note name outside the notes folder: ${name}`);
+  if (dirname(path) !== dir) throw new NoteNameError(`Note name outside the notes folder: ${name}`);
   return path;
 }
 
 const header = (name: string) => `# ${name}\n`;
 
+/** The note by that name as it is on disk, or null if there is none. Throws NoteNameError for a name outside the notes folder. Only reads. */
+export function readNote(dataDir: string, name: string): Note | null {
+  const path = notePath(dataDir, name);
+  try {
+    return { name, content: readFileSync(path, "utf8") };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
 /** Today's note as it is on disk, or just its header if nothing has been captured yet. Never creates a file. */
 export function readDailyNote(dataDir: string, now: Date): Note {
   const name = dailyNoteName(now);
-  const path = notePath(dataDir, name);
-  return { name, content: existsSync(path) ? readFileSync(path, "utf8") : header(name) };
+  return readNote(dataDir, name) ?? { name, content: header(name) };
 }
 
 /** Every note on disk: each `*.md` file directly in <DATA_DIR>/notes/. None when the folder doesn't exist yet. Only reads. */

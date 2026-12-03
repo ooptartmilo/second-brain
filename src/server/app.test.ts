@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -108,4 +108,35 @@ test("a database made before events had a note and date gains them, keeping old 
   db = openDb(path);
   recordEvent(db, "note_captured", "2026-11-12", "2026-11-12");
   expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
+});
+
+test("a note opens by name with its full text", async () => {
+  const app = createApp(db, dir, at);
+  await capture(app, { text: "hello" });
+  const res = await app.request("/api/note?name=2026-11-12");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n" });
+});
+
+test("a note that does not exist answers 404", async () => {
+  const res = await createApp(db, dir, at).request("/api/note?name=2020-01-01");
+  expect(res.status).toBe(404);
+  expect(typeof (await res.json()).error).toBe("string");
+});
+
+test("a note name outside the notes folder is refused and nothing outside is read", async () => {
+  const app = createApp(db, dir, at);
+  writeFileSync(join(dir, "secret.md"), "the secret");
+  writeFileSync(join(dir, "app.db.md"), "the secret");
+  for (const name of ["../secret", "..%2Fsecret","../app.db", encodeURIComponent(join(dir, "secret"))]) {
+    const res = await app.request(`/api/note?name=${name}`);
+    expect(res.status).toBe(400);
+    expect(await res.text()).not.toContain("the secret");
+  }
+});
+
+test("opening a note without a name is refused", async () => {
+  const app = createApp(db, dir, at);
+  expect((await app.request("/api/note")).status).toBe(400);
+  expect((await app.request("/api/note?name=")).status).toBe(400);
 });
