@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
-import { recordEvent } from "./db";
-import { appendCapture, dailyNoteName, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
+import { recordEvent, recordEventOncePerDay } from "./db";
+import { appendCapture, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
 import { indexNote, rebuildSearchIndex, searchNotes } from "./search";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
@@ -24,6 +24,13 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
       throw err;
     }
     if (note === null) return c.json({ error: "no such note" }, 404);
+    // Opening an old note is the bet's second signal. The note is read either way; a failed event write only logs.
+    const t = now();
+    try {
+      if (isOldNote(note.name, t)) recordEventOncePerDay(db, "old_note_opened", note.name, dailyNoteName(t), t);
+    } catch (err) {
+      console.error("note opened, but its old_note_opened event was not recorded:", err);
+    }
     return c.json(note);
   });
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));

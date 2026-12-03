@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appendCapture, listNotes, NoteNameError, notePath, readDailyNote, readNote } from "./notes";
+import { appendCapture, isOldNote, listNotes, NoteNameError, notePath, readDailyNote, readNote } from "./notes";
 
 let dir: string;
 const now = new Date(2026, 10, 12, 9, 5); // local time
@@ -92,4 +92,14 @@ test("listNotes returns every .md note in the notes folder with its content, and
 
 test("listNotes returns no notes when the notes folder doesn't exist yet", () => {
   expect(listNotes(dir)).toEqual([]);
+});
+
+test("a note is old when created more than 7 local days before today; only daily names have a created date", () => {
+  // the 8/7/6-day boundary in a time zone is proven by the app tests; this one covers what they don't
+  const december = new Date(2026, 11, 3, 12, 0); // across a month end
+  expect(isOldNote("2026-11-25", december)).toBe(true);
+  expect(isOldNote("2026-11-26", december)).toBe(false);
+  // both sort before the cutoff as strings, so only having no created date keeps them from counting
+  expect(isOldNote("1 Ideas", december)).toBe(false);
+  expect(isOldNote("2026-02-30", december)).toBe(false);
 });

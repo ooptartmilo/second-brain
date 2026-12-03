@@ -40,6 +40,13 @@ export function recordEvent(db: Database, type: EventType, note: string, date: s
   db.query("INSERT INTO events (type, at, note, date) VALUES (?, ?, ?, ?)").run(type, at.toISOString(), note, date);
 }
 
+/** Records `type` for `note` on the local `date`, unless it was already recorded for that note that day. One statement, so it can't race itself. */
+export function recordEventOncePerDay(db: Database, type: EventType, note: string, date: string, at = new Date()): void {
+  db.query(
+    "INSERT INTO events (type, at, note, date) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE type = ? AND note = ? AND date = ?)",
+  ).run(type, at.toISOString(), note, date, type, note, date);
+}
+
 /** One local date's count of each event type. */
 export type DayCounts = { date: string } & Record<EventType, number>;
 

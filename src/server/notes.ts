@@ -13,6 +13,23 @@ export function dailyNoteName(now: Date): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** A note's created date, `YYYY-MM-DD` (architecture.md, Data): for a daily note, the date in its name; null for any
+ * other name. Daily notes only for now; titled notes get theirs in Phase 3. */
+export function noteCreatedDate(name: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(name);
+  if (!m) return null;
+  // round-trip, so a name like 2026-13-45 that is not a real date has none
+  return dailyNoteName(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === name ? name : null;
+}
+
+/** Old means created more than 7 days before `today`, by local dates (architecture.md). A note with no created date is not old. */
+export function isOldNote(name: string, today: Date): boolean {
+  const created = noteCreatedDate(name);
+  if (created === null) return false;
+  // calendar arithmetic on local dates, so DST days and month ends are right; YYYY-MM-DD strings compare as dates
+  return created < dailyNoteName(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
+}
+
 /** `HH:MM`, local, 24-hour. */
 export function localTime(now: Date): string {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
