@@ -33,7 +33,7 @@ const search = async (app: ReturnType<typeof createApp>, q: string) => {
   return (await res.json()).results as { name: string; line: string }[];
 };
 const capture = (app: ReturnType<typeof createApp>, text: string) =>
-  app.request("/api/notes/today/captures", {
+  app.request("/api/captures", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),

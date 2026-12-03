@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
@@ -117,4 +117,45 @@ test("today's note that fails to load shows an error, and a capture still lands"
 
   expect(await screen.findByText(/still here/)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("the capture box says which note it saves into, and saves into the note on screen", async () => {
+  render(<App />);
+  fireEvent.keyDown(window, { key: CAPTURE_KEY });
+  expect((await screen.findByText(/^Into:/)).textContent).toBe("Into: today's note");
+  fireEvent.change(screen.getByLabelText("Capture a thought"), { target: { value: "see [[Some Title]]" } });
+  fireEvent.keyDown(screen.getByLabelText("Capture a thought"), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("link", { name: "Some Title" }));
+  await screen.findByRole("heading", { name: "Some Title" });
+
+  fireEvent.keyDown(window, { key: CAPTURE_KEY });
+  expect((await screen.findByText(/^Into:/)).textContent).toBe("Into: Some Title");
+  const box = screen.getByLabelText("Capture a thought");
+  fireEvent.change(box, { target: { value: "idea [[Other]]" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+
+  const link = await screen.findByRole("link", { name: "Other" });
+  expect(link.closest("pre")?.textContent).toMatch(/^# Some Title\n- \d\d:\d\d idea Other\n$/);
+  expect(screen.getByRole("heading", { name: "Some Title" })).toBeTruthy(); // still on that note
+  expect(screen.queryByLabelText("Capture a thought")).toBeNull();
+  expect(readFileSync(join(dir, "notes", "Some Title.md"), "utf8")).toMatch(/^# Some Title\n- \d\d:\d\d idea \[\[Other\]\]\n$/);
+});
+
+test("into the note on screen, an empty capture or a failed save shows an error and keeps the box and text", async () => {
+  render(<App />);
+  await captureLine("see [[Some Title]]");
+  fireEvent.click(await screen.findByRole("link", { name: "Some Title" }));
+  await screen.findByRole("heading", { name: "Some Title" });
+
+  await captureLine("   ");
+  expect((await screen.findByRole("alert")).textContent).toBe("nothing to capture");
+
+  rmSync(join(dir, "notes", "Some Title.md")); // gone from disk while open
+  const box = screen.getByLabelText("Capture a thought") as HTMLInputElement;
+  fireEvent.change(box, { target: { value: "keep me" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect((await screen.findByRole("alert")).textContent).toBe("That note no longer exists.");
+  expect(box.value).toBe("keep me");
+  expect(screen.getByText("Into: Some Title")).toBeTruthy();
+  expect(existsSync(join(dir, "notes", "Some Title.md"))).toBe(false);
 });

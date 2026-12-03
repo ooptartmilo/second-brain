@@ -102,15 +102,19 @@ export function listNotes(dataDir: string): Note[] {
     .map((e) => ({ name: e.name.slice(0, -".md".length), content: readFileSync(join(dir, e.name), "utf8") }));
 }
 
-/** Appends `- HH:MM <text>` to today's note, creating it with its header first. Returns the note. */
-export function appendCapture(dataDir: string, text: string, now: Date): Note {
-  const name = dailyNoteName(now);
+/** Appends `- HH:MM <text>` to the note `name` (today's daily note when none is given) and returns the note. Only ever
+ * appends. Today's note is created with its header first; any other note that has no file is not created (following a
+ * link owns that, with its created date): null, and nothing is written. Throws NoteNameError for a name outside the
+ * notes folder. */
+export function appendCapture(dataDir: string, text: string, now: Date, name: string = dailyNoteName(now)): Note | null {
   const path = notePath(dataDir, name);
-  mkdirSync(notesDir(dataDir), { recursive: true });
   let prefix = "";
-  if (!existsSync(path)) prefix = `${header(name)}\n`;
-  else if (!readFileSync(path, "utf8").endsWith("\n")) prefix = "\n"; // edited by hand without a final newline
+  if (!existsSync(path)) {
+    if (name !== dailyNoteName(now)) return null;
+    mkdirSync(notesDir(dataDir), { recursive: true });
+    prefix = `${header(name)}\n`;
+  } else if (!readFileSync(path, "utf8").endsWith("\n")) prefix = "\n"; // edited by hand without a final newline
   const line = `- ${localTime(now)} ${text.replace(/\r?\n/g, " ")}\n`;
   appendFileSync(path, prefix + line);
-  return readDailyNote(dataDir, now);
+  return readNote(dataDir, name)!;
 }

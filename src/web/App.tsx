@@ -5,7 +5,8 @@ import { splitLinks } from "../links";
 import { followLink, loadToday, openNote, type OpenResult } from "./note";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box, today's daily note (or a note opened from search or a [[link]], read-only), and the capture box the capture key opens.
+// The home screen: the search box, today's daily note (or a note opened from search or a [[link]]), and the capture box
+// the capture key opens, which saves into the note on screen. Notes are only ever appended to, never edited.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null); // shown only while no note is held, so a capture replaces it
@@ -52,11 +53,19 @@ export function App() {
   async function save() {
     if (saving.current) return;
     saving.current = true;
-    const result = await submitCapture(text);
+    const into = opened?.name ?? null; // the note on screen; null is today's, as the server reckons it
+    const result = await submitCapture(text, into);
     saving.current = false;
     if (!result.ok) return setError(result.error); // the typed text and the open box stay as they are
-    setNote(result.note);
-    backToToday(); // the capture went to today's note: show it land
+    const saved = result.note;
+    if (into === null) {
+      setNote(saved);
+      backToToday(); // the capture went to today's note: show it land
+    } else {
+      // whichever note shows it now (it may have been closed or swapped while the request ran)
+      setOpened((o) => (o?.name === saved.name ? saved : o));
+      setNote((n) => (n?.name === saved.name ? saved : n));
+    }
     void search(latestQuery.current); // open results come from the server again, so they include the line just saved
     setText("");
     setError(null);
@@ -129,6 +138,7 @@ export function App() {
         <input
           ref={input}
           aria-label="Capture a thought"
+          aria-describedby="capture-into"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -143,6 +153,11 @@ export function App() {
           }}
           style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
         />
+      )}
+      {capturing && (
+        <p id="capture-into" style={{ color: "#666", overflowWrap: "anywhere", margin: "0.25rem 0" }}>
+          Into: {opened ? opened.name : "today's note"}
+        </p>
       )}
       {error && (
         <p role="alert" style={{ color: "#b00020" }}>

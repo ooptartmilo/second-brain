@@ -3,7 +3,7 @@ import type { Note } from "./capture";
 
 export type OpenResult = { ok: true; note: Note } | { ok: false; error: string };
 
-/** The note called `name`, read-only. A missing note, a refused name or an unreachable server comes back as `{ ok: false, error }`. */
+/** The note called `name`. A missing note, a refused name or an unreachable server comes back as `{ ok: false, error }`. */
 export async function openNote(name: string, send: typeof fetch = fetch): Promise<OpenResult> {
   let res: Response;
   try {

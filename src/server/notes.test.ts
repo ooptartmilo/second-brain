@@ -42,8 +42,8 @@ test("captures append, and what was in the note stays byte for byte", () => {
   appendCapture(dir, "one", now);
   const before = readFileSync(file(), "utf8");
   const note = appendCapture(dir, "two", new Date(2026, 10, 12, 23, 59));
-  expect(note.content).toBe(`${before}- 23:59 two\n`);
-  expect(readFileSync(file(), "utf8")).toBe(note.content);
+  expect(note!.content).toBe(`${before}- 23:59 two\n`);
+  expect(readFileSync(file(), "utf8")).toBe(note!.content);
 });
 
 test("a note edited by hand without a final newline keeps its last line", () => {
@@ -56,6 +56,27 @@ test("a note edited by hand without a final newline keeps its last line", () => 
 test("a capture with newlines stays one line", () => {
   appendCapture(dir, "a\nb\r\nc", now);
   expect(readFileSync(file(), "utf8")).toBe("# 2026-11-12\n\n- 09:05 a b c\n");
+});
+
+const titled = () => join(dir, "notes", "Some Title.md");
+
+test("a capture into a titled note appends the same line after its text, which stays byte for byte", () => {
+  createTitledNote(dir, "Some Title");
+  const before = readFileSync(titled(), "utf8");
+  const note = appendCapture(dir, "see [[Other]]", now, "Some Title");
+  expect(note).toEqual({ name: "Some Title", content: `${before}- 09:05 see [[Other]]\n` });
+  expect(readFileSync(titled(), "utf8")).toBe(note!.content);
+  expect(existsSync(file())).toBe(false); // not into today's note
+});
+
+test("a capture into a titled note with no file returns null and creates nothing", () => {
+  expect(appendCapture(dir, "hello", now, "Some Title")).toBeNull();
+  expect(existsSync(join(dir, "notes"))).toBe(false);
+});
+
+test("a capture into a name outside the notes folder is refused and writes nothing", () => {
+  expect(() => appendCapture(dir, "hello", now, "../evil")).toThrow(NoteNameError);
+  expect(readdirSync(dir)).toEqual([]);
 });
 
 test("reading a note that does not exist yet shows its header and creates nothing", () => {

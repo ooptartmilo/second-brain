@@ -67,12 +67,21 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
     return c.json(note);
   });
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));
-  app.post("/api/notes/today/captures", async (c) => {
+  // A capture goes into the note named in the body, or into today's note when no name is given.
+  app.post("/api/captures", async (c) => {
     const body = await c.req.json().catch(() => null);
     if (typeof body?.text !== "string") return c.json({ error: "text must be a string" }, 400);
     if (body.text.trim() === "") return c.json({ error: "nothing to capture" }, 400);
+    if (body.name !== undefined && (typeof body.name !== "string" || body.name === "")) return c.json({ error: "not a note name" }, 400);
     const t = now();
-    const note = appendCapture(dataDir, body.text, t);
+    let note: Note | null;
+    try {
+      note = appendCapture(dataDir, body.text, t, body.name);
+    } catch (err) {
+      if (err instanceof NoteNameError) return c.json({ error: "not a note name" }, 400);
+      throw err;
+    }
+    if (note === null) return c.json({ error: "That note no longer exists." }, 404);
     // The note is saved. A failed event or index write must not fail the request, or a retry would capture the line twice.
     try {
       recordEvent(db, "note_captured", note.name, dailyNoteName(t), t);
