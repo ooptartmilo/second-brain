@@ -43,6 +43,7 @@ export function App() {
     saving.current = false;
     if (!result.ok) return setError(result.error); // the typed text and the open box stay as they are
     setNote(result.note);
+    void search(latestQuery.current); // open results come from the server again, so they include the line just saved
     setText("");
     setError(null);
     setCapturing(false);
