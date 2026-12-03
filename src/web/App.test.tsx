@@ -49,6 +49,58 @@ test("a capture shows at once in the open search results", async () => {
   expect(await screen.findByRole("button", { name: /saw a zebra today/ })).toBeTruthy();
 });
 
+async function captureLine(text: string) {
+  fireEvent.keyDown(window, { key: CAPTURE_KEY });
+  const box = await screen.findByLabelText("Capture a thought");
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: "Enter" });
+}
+
+test("a [[link]] in today's note shows as a link that opens its note, and Esc or the back control comes back", async () => {
+  render(<App />);
+  await captureLine("see [[Some Title]] now");
+  const link = await screen.findByRole("link", { name: "Some Title" });
+  expect(link.closest("pre")?.textContent).toMatch(/see Some Title now\n$/);
+
+  fireEvent.click(link);
+  expect(await screen.findByRole("heading", { name: "Some Title" })).toBeTruthy();
+  expect(screen.getByText("# Some Title")).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(await screen.findByRole("link", { name: "Some Title" })).toBeTruthy();
+  expect(screen.queryByRole("heading")).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "Some Title" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Today's note/ }));
+  expect(await screen.findByRole("link", { name: "Some Title" })).toBeTruthy();
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
+test("a [[link]] in a note opened from search opens its target", async () => {
+  render(<App />);
+  await captureLine("go to [[Elsewhere]]");
+  await screen.findByRole("link", { name: "Elsewhere" });
+  fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "go to" } });
+  fireEvent.click(await screen.findByRole("button", { name: /go to/ }));
+  await screen.findByRole("button", { name: /Today's note/ });
+
+  fireEvent.click(screen.getByRole("link", { name: "Elsewhere" }));
+  expect(await screen.findByRole("heading", { name: "Elsewhere" })).toBeTruthy();
+});
+
+test("a link that fails to open shows an error and today's note stays", async () => {
+  render(<App />);
+  await captureLine("see [[Some Title]]");
+  const link = await screen.findByRole("link", { name: "Some Title" });
+  const serve = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    url === "/api/notes" ? new Response("broken", { status: 500 }) : serve(url, init)) as unknown as typeof fetch;
+
+  fireEvent.click(link);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Some Title" })).toBeTruthy();
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
 test("today's note that fails to load shows an error, and a capture still lands", async () => {
   const api = globalThis.fetch;
   globalThis.fetch = (async (url: string, init?: RequestInit) =>

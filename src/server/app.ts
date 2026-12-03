@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
-import { recordEvent, recordEventOncePerDay } from "./db";
-import { appendCapture, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
+import { lastEventDate, recordEvent, recordEventOncePerDay } from "./db";
+import { appendCapture, createTitledNote, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
 import { indexNote, rebuildSearchIndex, searchNotes } from "./search";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
@@ -10,6 +10,16 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
   // The search index is rebuilt from the files on every start, so edits made while the app was stopped are found.
   // If it can't be built, the app doesn't start.
   rebuildSearchIndex(db, listNotes(dataDir));
+  // Opening an old note is the bet's second signal, however it is opened. The note is shown either way; a failed
+  // event write only logs.
+  const recordIfOld = (note: Note, t: Date) => {
+    try {
+      if (isOldNote(note.name, t, lastEventDate(db, "note_created", note.name)))
+        recordEventOncePerDay(db, "old_note_opened", note.name, dailyNoteName(t), t);
+    } catch (err) {
+      console.error("note opened, but its old_note_opened event was not recorded:", err);
+    }
+  };
   const app = new Hono();
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/notes/today", (c) => c.json(readDailyNote(dataDir, now())));
@@ -24,13 +34,36 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
       throw err;
     }
     if (note === null) return c.json({ error: "no such note" }, 404);
-    // Opening an old note is the bet's second signal. The note is read either way; a failed event write only logs.
+    recordIfOld(note, now());
+    return c.json(note);
+  });
+  // Following a [[link]]: the note with that title, created first as an empty note if it has no file yet.
+  app.post("/api/notes", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.title !== "string" || body.title.trim() === "") return c.json({ error: "a link needs a title" }, 400);
     const t = now();
+    let opened: { note: Note; created: boolean };
     try {
-      if (isOldNote(note.name, t)) recordEventOncePerDay(db, "old_note_opened", note.name, dailyNoteName(t), t);
+      opened = createTitledNote(dataDir, body.title);
     } catch (err) {
-      console.error("note opened, but its old_note_opened event was not recorded:", err);
+      if (err instanceof NoteNameError) return c.json({ error: "not a note name" }, 400);
+      throw err;
     }
+    const { note, created } = opened;
+    if (created) {
+      // The file is saved. A failed event or index write must not fail the request; following again changes nothing.
+      try {
+        recordEvent(db, "note_created", note.name, dailyNoteName(t), t);
+      } catch (err) {
+        console.error("note created, but its note_created event was not recorded:", err);
+      }
+      try {
+        indexNote(db, note);
+      } catch (err) {
+        console.error("note created, but the search index was not updated:", err);
+      }
+    }
+    recordIfOld(note, t);
     return c.json(note);
   });
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));

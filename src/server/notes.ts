@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 
 // The markdown notes under <DATA_DIR>/notes/ are the source of truth. This module is the only
@@ -13,18 +13,18 @@ export function dailyNoteName(now: Date): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** A note's created date, `YYYY-MM-DD` (architecture.md, Data): for a daily note, the date in its name; null for any
- * other name. Daily notes only for now; titled notes get theirs in Phase 3. */
-export function noteCreatedDate(name: string): string | null {
+/** A note's created date, `YYYY-MM-DD` (architecture.md, Data): for a daily note, the date in its name; for any other
+ * name, `recorded`, the date the caller found in its `note_created` event (null when it has none, e.g. made by hand). */
+export function noteCreatedDate(name: string, recorded: string | null = null): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(name);
-  if (!m) return null;
-  // round-trip, so a name like 2026-13-45 that is not a real date has none
-  return dailyNoteName(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === name ? name : null;
+  if (!m) return recorded;
+  // round-trip, so a name like 2026-13-45 that is not a real date is not a daily note
+  return dailyNoteName(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === name ? name : recorded;
 }
 
 /** Old means created more than 7 days before `today`, by local dates (architecture.md). A note with no created date is not old. */
-export function isOldNote(name: string, today: Date): boolean {
-  const created = noteCreatedDate(name);
+export function isOldNote(name: string, today: Date, recorded: string | null = null): boolean {
+  const created = noteCreatedDate(name, recorded);
   if (created === null) return false;
   // calendar arithmetic on local dates, so DST days and month ends are right; YYYY-MM-DD strings compare as dates
   return created < dailyNoteName(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
@@ -51,6 +51,30 @@ export function notePath(dataDir: string, name: string): string {
 }
 
 const header = (name: string) => `# ${name}\n`;
+
+/** The note name for a title (architecture.md, Data): trimmed, with each character that is invalid in a file name on
+ * Windows, macOS or Linux replaced by `-`. The one owner of this rule. Throws NoteNameError for a blank title. */
+export function noteNameForTitle(title: string): string {
+  const name = title.trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, "-");
+  if (name === "") throw new NoteNameError("A note title can't be blank");
+  return name;
+}
+
+/** The note titled `title`, created first as just `# <title>` if it has no file yet. Never rewrites a file that exists.
+ * `created` says whether this call made it. Throws NoteNameError for a title whose name is refused. */
+export function createTitledNote(dataDir: string, title: string): { note: Note; created: boolean } {
+  const name = noteNameForTitle(title);
+  const path = notePath(dataDir, name);
+  mkdirSync(notesDir(dataDir), { recursive: true });
+  let created = true;
+  try {
+    writeFileSync(path, header(title.trim()), { flag: "wx" }); // exclusive: fails if the file exists, even in a race
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    created = false;
+  }
+  return { note: readNote(dataDir, name)!, created };
+}
 
 /** The note by that name as it is on disk, or null if there is none. Throws NoteNameError for a name outside the notes folder. Only reads. */
 export function readNote(dataDir: string, name: string): Note | null {

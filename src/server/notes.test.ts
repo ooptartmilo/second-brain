@@ -2,7 +2,19 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appendCapture, isOldNote, listNotes, NoteNameError, notePath, readDailyNote, readNote } from "./notes";
+import { readdirSync } from "node:fs";
+import {
+  appendCapture,
+  createTitledNote,
+  isOldNote,
+  listNotes,
+  noteCreatedDate,
+  NoteNameError,
+  noteNameForTitle,
+  notePath,
+  readDailyNote,
+  readNote,
+} from "./notes";
 
 let dir: string;
 const now = new Date(2026, 10, 12, 9, 5); // local time
@@ -102,4 +114,41 @@ test("a note is old when created more than 7 local days before today; only daily
   // both sort before the cutoff as strings, so only having no created date keeps them from counting
   expect(isOldNote("1 Ideas", december)).toBe(false);
   expect(isOldNote("2026-02-30", december)).toBe(false);
+});
+
+test("a title's note name has each character invalid in a file name replaced by -", () => {
+  expect(noteNameForTitle("  a<b>c:d\"e/f\\g|h?i*j\u0001k  ")).toBe("a-b-c-d-e-f-g-h-i-j-k");
+  expect(noteNameForTitle("Some Title")).toBe("Some Title");
+  expect(() => noteNameForTitle("  ")).toThrow(NoteNameError);
+});
+
+test("a titled note is created with only its header, and creating it again changes nothing", () => {
+  const path = join(dir, "notes", "Some Title.md");
+  expect(createTitledNote(dir, "Some Title")).toEqual({ note: { name: "Some Title", content: "# Some Title\n" }, created: true });
+  expect(readFileSync(path, "utf8")).toBe("# Some Title\n");
+  expect(createTitledNote(dir, " Some Title ")).toEqual({ note: { name: "Some Title", content: "# Some Title\n" }, created: false });
+  expect(readFileSync(path, "utf8")).toBe("# Some Title\n");
+});
+
+test("a titled note that already exists is left as it is", () => {
+  mkdirSync(join(dir, "notes"));
+  writeFileSync(join(dir, "notes", "Recipes.md"), "my own words");
+  expect(createTitledNote(dir, "Recipes")).toEqual({ note: { name: "Recipes", content: "my own words" }, created: false });
+  expect(readFileSync(join(dir, "notes", "Recipes.md"), "utf8")).toBe("my own words");
+});
+
+test("a title that tries to leave the notes folder makes a note inside it", () => {
+  const { note } = createTitledNote(dir, "../../evil");
+  expect(note.name).toBe("..-..-evil");
+  expect(readFileSync(join(dir, "notes", "..-..-evil.md"), "utf8")).toBe("# ../../evil\n");
+  expect(readdirSync(dir)).toEqual(["notes"]);
+});
+
+test("a titled note's created date is the recorded one; a daily note's is its name", () => {
+  expect(noteCreatedDate("Some Title", "2026-11-01")).toBe("2026-11-01");
+  expect(noteCreatedDate("Some Title")).toBeNull();
+  expect(noteCreatedDate("2026-11-12", "2026-11-01")).toBe("2026-11-12");
+  const december = new Date(2026, 11, 3, 12, 0);
+  expect(isOldNote("Some Title", december, "2026-11-25")).toBe(true);
+  expect(isOldNote("Some Title", december, "2026-11-26")).toBe(false);
 });
