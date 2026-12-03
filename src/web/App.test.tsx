@@ -1,11 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { createApp } from "../server/app";
 import { openDb } from "../server/db";
+import { dailyNoteName } from "../server/notes";
 import { CAPTURE_KEY } from "./captureKey";
 
 // The DOM exists only in this file: register it before React and Testing Library load (they read
@@ -68,11 +69,11 @@ test("a [[link]] in today's note shows as a link that opens its note, and Esc or
 
   fireEvent.keyDown(window, { key: "Escape" });
   expect(await screen.findByRole("link", { name: "Some Title" })).toBeTruthy();
-  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "Some Title" }));
   fireEvent.click(await screen.findByRole("button", { name: /Today's note/ }));
   expect(await screen.findByRole("link", { name: "Some Title" })).toBeTruthy();
-  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
 });
 
 test("a [[link]] in a note opened from search opens its target", async () => {
@@ -98,7 +99,7 @@ test("a link that fails to open shows an error and today's note stays", async ()
   fireEvent.click(link);
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Some Title" })).toBeTruthy();
-  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
 });
 
 test("today's note that fails to load shows an error, and a capture still lands", async () => {
@@ -186,4 +187,43 @@ test("into the note on screen, an empty capture or a failed save shows an error 
   expect(box.value).toBe("keep me");
   expect(screen.getByText("Into: Some Title")).toBeTruthy();
   expect(existsSync(join(dir, "notes", "Some Title.md"))).toBe(false);
+});
+
+// Daily notes dated `daysAgo` local days before the real clock, which this file's createApp uses.
+function writeOldNotes(...daysAgo: number[]) {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  const t = new Date();
+  for (const d of daysAgo) {
+    const name = dailyNoteName(new Date(t.getFullYear(), t.getMonth(), t.getDate() - d));
+    writeFileSync(join(dir, "notes", `${name}.md`), `# ${name}\n\n- 09:00 thought from ${d} days ago\n`);
+  }
+}
+
+test("with no old notes, From your past says they will appear once notes are a week old", async () => {
+  writeOldNotes(7);
+  render(<App />);
+  expect(await screen.findByText("Old notes will appear here once notes are more than a week old.")).toBeTruthy();
+});
+
+test("with 2 old notes, From your past shows both and says how many, and one opens like a search result", async () => {
+  writeOldNotes(20, 30);
+  render(<App />);
+  expect(await screen.findByText("Only 2 old notes so far.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /thought from 30 days ago/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /thought from 20 days ago/ }));
+  await screen.findByRole("button", { name: /Today's note/ });
+  expect(screen.getByRole("heading", { level: 2 }).textContent).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(screen.queryByRole("heading", { name: "From your past" })).toBeNull();
+});
+
+test("From your past that fails to load shows an error, and today's note and a capture still work", async () => {
+  writeOldNotes(20);
+  const api = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    url === "/api/resurfaced" ? new Response("boom", { status: 500 }) : api(url, init)) as unknown as typeof fetch;
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load notes from your past.");
+  await screen.findByText(/^# /); // today's note
+  await captureLine("still works");
+  expect(await screen.findByText(/still works/)).toBeTruthy();
 });
