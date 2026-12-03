@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appendCapture, listNotes, notePath, readDailyNote } from "./notes";
+import { appendCapture, listNotes, NoteNameError, notePath, readDailyNote, readNote } from "./notes";
 
 let dir: string;
 const now = new Date(2026, 10, 12, 9, 5); // local time
@@ -53,9 +53,29 @@ test("reading a note that does not exist yet shows its header and creates nothin
 
 test("note paths outside the notes folder are refused", () => {
   expect(notePath(dir, "2026-11-12")).toBe(resolve(dir, "notes", "2026-11-12.md"));
-  expect(() => notePath(dir, "../evil")).toThrow();
-  expect(() => notePath(dir, "sub/evil")).toThrow();
-  expect(() => notePath(dir, resolve(dir, "evil"))).toThrow();
+  expect(() => notePath(dir, "../evil")).toThrow(NoteNameError);
+  expect(() => notePath(dir, "sub/evil")).toThrow(NoteNameError);
+  expect(() => notePath(dir, resolve(dir, "evil"))).toThrow(NoteNameError);
+});
+
+test("readNote returns a note's exact text", () => {
+  mkdirSync(join(dir, "notes"));
+  const text = "# 2026-11-12\r\n\r\nmy own words"; // edited by hand: CRLF, no final newline
+  writeFileSync(file(), text);
+  expect(readNote(dir, "2026-11-12")).toEqual({ name: "2026-11-12", content: text });
+});
+
+test("readNote returns null for a note that does not exist, and creates nothing", () => {
+  expect(readNote(dir, "2020-01-01")).toBeNull();
+  expect(existsSync(join(dir, "notes"))).toBe(false);
+});
+
+test("readNote refuses names outside the notes folder, without reading them", () => {
+  writeFileSync(join(dir, "secret.md"), "secret");
+  writeFileSync(join(dir, "app.db.md"), "secret");
+  for (const name of ["../secret", "../app.db", "sub/x", resolve(dir, "secret")]) {
+    expect(() => readNote(dir, name)).toThrow(NoteNameError);
+  }
 });
 
 test("listNotes returns every .md note in the notes folder with its content, and nothing else", () => {

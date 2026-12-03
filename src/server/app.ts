@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { recordEvent } from "./db";
-import { appendCapture, dailyNoteName, listNotes, readDailyNote } from "./notes";
+import { appendCapture, dailyNoteName, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
 import { indexNote, rebuildSearchIndex, searchNotes } from "./search";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
@@ -13,6 +13,19 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
   const app = new Hono();
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/notes/today", (c) => c.json(readDailyNote(dataDir, now())));
+  app.get("/api/note", (c) => {
+    const name = c.req.query("name");
+    if (!name) return c.json({ error: "name is required" }, 400);
+    let note: Note | null;
+    try {
+      note = readNote(dataDir, name);
+    } catch (err) {
+      if (err instanceof NoteNameError) return c.json({ error: "not a note name" }, 400);
+      throw err;
+    }
+    if (note === null) return c.json({ error: "no such note" }, 404);
+    return c.json(note);
+  });
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));
   app.post("/api/notes/today/captures", async (c) => {
     const body = await c.req.json().catch(() => null);
