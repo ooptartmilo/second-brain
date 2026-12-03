@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { type Note, submitCapture } from "./capture";
 import { CAPTURE_KEY, isBackKey, isCaptureKey } from "./captureKey";
-import { openNote } from "./note";
+import { splitLinks } from "../links";
+import { followLink, openNote, type OpenResult } from "./note";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box, today's daily note (or a note opened from search, read-only), and the capture box the capture key opens.
+// The home screen: the search box, today's daily note (or a note opened from search or a [[link]], read-only), and the capture box the capture key opens.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -69,13 +70,18 @@ export function App() {
     setResults(result.ok ? result.results : []);
   }
 
-  async function open(name: string) {
-    latestOpen.current = name;
-    const result = await openNote(name);
-    if (latestOpen.current !== name) return;
+  // Shows a note in place of today's: one from search (by name) or a followed [[link]] (by title).
+  async function show(key: string, load: () => Promise<OpenResult>) {
+    latestOpen.current = key;
+    const result = await load();
+    if (latestOpen.current !== key) return;
     if (!result.ok) return setOpenError(result.error); // whatever was on screen stays
     setOpened(result.note);
     setOpenError(null);
+  }
+
+  function follow(title: string) {
+    void show(title, () => followLink(title));
   }
 
   function backToToday() {
@@ -104,7 +110,7 @@ export function App() {
         <ul style={{ paddingLeft: "1.25rem" }}>
           {results.map((r) => (
             <li key={r.name}>
-              <button type="button" onClick={() => void open(r.name)} style={resultButton}>
+              <button type="button" onClick={() => void show(r.name, () => openNote(r.name))} style={resultButton}>
                 <strong>{r.name}</strong> {r.line}
               </button>
             </li>
@@ -150,16 +156,43 @@ export function App() {
             <span style={{ color: "#666" }}>Esc to go back</span>
           </p>
           <h2 style={{ overflowWrap: "anywhere" }}>{opened.name}</h2>
-          <pre style={noteText}>{opened.content}</pre>
+          <NoteText content={opened.content} onFollow={follow} />
         </>
       ) : (
-        <pre style={noteText}>{note?.content}</pre>
+        <NoteText content={note?.content ?? ""} onFollow={follow} />
       )}
     </main>
   );
 }
 
+// A note's text as written, with each [[Title]] shown as a link to that note.
+function NoteText({ content, onFollow }: { content: string; onFollow: (title: string) => void }) {
+  return (
+    <pre style={noteText}>
+      {splitLinks(content).map((s, i) =>
+        "link" in s ? (
+          <a
+            key={i}
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              onFollow(s.link);
+            }}
+            style={noteLink}
+          >
+            {s.link}
+          </a>
+        ) : (
+          s.text
+        ),
+      )}
+    </pre>
+  );
+}
+
 const noteText = { whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" } as const;
+
+const noteLink = { color: "#0645ad", textDecoration: "underline", overflowWrap: "anywhere" } as const;
 
 const resultButton = {
   width: "100%",

@@ -76,9 +76,9 @@ test("each capture adds 1 to today's note_captured, by local date", async () => 
   try {
     const app = createApp(db, dir, () => new Date(2026, 10, 12, 23, 30));
     await capture(app, { text: "one" });
-    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
+    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0, note_created: 0 }]);
     await capture(app, { text: "two" });
-    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 2, old_note_opened: 0 }]);
+    expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 2, old_note_opened: 0, note_created: 0 }]);
   } finally {
     process.env.TZ = zone;
   }
@@ -108,7 +108,7 @@ test("a database made before events had a note and date gains them, keeping old 
   old.close();
   db = openDb(path);
   recordEvent(db, "note_captured", "2026-11-12", "2026-11-12");
-  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0 }]);
+  expect(dailyCounts(db, ["2026-11-12"])).toEqual([{ date: "2026-11-12", note_captured: 1, old_note_opened: 0, note_created: 0 }]);
 });
 
 test("a note opens by name with its full text", async () => {
@@ -213,4 +213,91 @@ test("bun run stats shows an opened old note in today's old_opened and the summa
   const lines = formatStats(dailyCounts(db, lastDays(today))).split("\n");
   expect(lines[14]).toBe("2026-11-20  0         1");
   expect(lines[16]).toBe("old_opened  total=1 days_with_any=1/14");
+});
+
+const follow = (app: ReturnType<typeof createApp>, title: unknown) =>
+  app.request("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+const createdRows = () => db.query("SELECT note, date FROM events WHERE type = 'note_created'").all();
+
+test("following a link to a missing note creates it with its header and records today's local date", async () => {
+  // In Los Angeles, 23:30 on the 12th is the 13th in UTC.
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const res = await follow(createApp(db, dir, () => new Date(2026, 10, 12, 23, 30)), "Some Title");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n" });
+    expect(readFileSync(join(dir, "notes", "Some Title.md"), "utf8")).toBe("# Some Title\n");
+    expect(createdRows()).toEqual([{ note: "Some Title", date: "2026-11-12" }]);
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+test("following a link twice changes neither the file nor its created date", async () => {
+  await follow(createApp(db, dir, at), "Some Title");
+  const res = await follow(createApp(db, dir, () => new Date(2026, 10, 13, 9, 0)), "Some Title");
+  expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n" });
+  expect(readFileSync(join(dir, "notes", "Some Title.md"), "utf8")).toBe("# Some Title\n");
+  expect(createdRows()).toEqual([{ note: "Some Title", date: "2026-11-12" }]);
+});
+
+test("following a link to a note that exists opens it as it is", async () => {
+  const app = createApp(db, dir, at);
+  await capture(app, { text: "hello" });
+  const res = await follow(app, "2026-11-12");
+  expect(await res.json()).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n" });
+  expect(createdRows()).toEqual([]);
+});
+
+test("a link title with characters invalid in file names makes a file with - in their place", async () => {
+  const res = await follow(createApp(db, dir, at), "a/b");
+  expect(await res.json()).toEqual({ name: "a-b", content: "# a/b\n" });
+  expect(readFileSync(join(dir, "notes", "a-b.md"), "utf8")).toBe("# a/b\n");
+});
+
+test("a link title that tries to leave the notes folder stays inside it", async () => {
+  const res = await follow(createApp(db, dir, at), "../../evil");
+  expect((await res.json()).name).toBe("..-..-evil");
+  expect(existsSync(join(dir, "notes", "..-..-evil.md"))).toBe(true);
+  expect(existsSync(join(dir, "evil.md"))).toBe(false);
+  expect(existsSync(join(dir, "..", "evil.md"))).toBe(false);
+});
+
+test("a link without a string title, or with a blank one, is refused", async () => {
+  const app = createApp(db, dir, at);
+  for (const title of [undefined, 42, "", "   "]) expect((await follow(app, title)).status).toBe(400);
+  expect(existsSync(join(dir, "notes"))).toBe(false);
+});
+
+test("a note made by following a link is found by search at once", async () => {
+  const app = createApp(db, dir, at);
+  await follow(app, "Some Title");
+  expect(await (await app.request("/api/search?q=some title")).json()).toEqual({
+    results: [{ name: "Some Title", line: "# Some Title" }],
+  });
+});
+
+test("a titled note created 8 days ago counts as an old note opened", async () => {
+  await follow(createApp(db, dir, () => new Date(2026, 10, 12, 9, 0)), "Some Title");
+  await createApp(db, dir, () => new Date(2026, 10, 20, 9, 0)).request("/api/note?name=Some%20Title");
+  expect(opened("2026-11-20")).toBe(1);
+});
+
+test("a created note is still returned, and logs, when its event can't be recorded", async () => {
+  const app = createApp(db, dir, at);
+  db.close(); // recording the event now throws
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await follow(app, "Kept");
+    expect(res.status).toBe(200);
+    expect(readFileSync(join(dir, "notes", "Kept.md"), "utf8")).toBe("# Kept\n");
+    expect(logged).toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+    db = openDb(join(dir, "app.db")); // so afterEach has an open handle to close
+  }
 });

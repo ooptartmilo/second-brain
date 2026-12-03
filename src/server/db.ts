@@ -3,8 +3,9 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 // Every event the app records, named once. The server writes them and `bun run stats` reads them,
-// so both import this list instead of typing the strings.
-export const EVENT_TYPES = ["note_captured", "old_note_opened"] as const;
+// so both import this list instead of typing the strings. `note_created` is a titled note's created date
+// (architecture.md, Data); stats does not read it.
+export const EVENT_TYPES = ["note_captured", "old_note_opened", "note_created"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 // Columns added to `events` after it was first created. Each is added to any database that lacks it,
@@ -45,6 +46,14 @@ export function recordEventOncePerDay(db: Database, type: EventType, note: strin
   db.query(
     "INSERT INTO events (type, at, note, date) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE type = ? AND note = ? AND date = ?)",
   ).run(type, at.toISOString(), note, date, type, note, date);
+}
+
+/** The local date of the latest `type` event for `note`, or null if there is none. */
+export function lastEventDate(db: Database, type: EventType, note: string): string | null {
+  const row = db.query("SELECT date FROM events WHERE type = ? AND note = ? ORDER BY id DESC LIMIT 1").get(type, note) as
+    | { date: string }
+    | null;
+  return row?.date ?? null;
 }
 
 /** One local date's count of each event type. */

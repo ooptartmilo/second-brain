@@ -35,8 +35,8 @@ test("the 14 local days end today, oldest first, across a month end and a DST ch
 
 test("stats prints a row per day and the two summary lines, exactly", () => {
   const days = dailyCounts(null, lastDays(new Date(2026, 10, 12)));
-  days[12] = { date: "2026-11-11", note_captured: 2, old_note_opened: 0 };
-  days[13] = { date: "2026-11-12", note_captured: 1, old_note_opened: 1 };
+  days[12] = { date: "2026-11-11", note_captured: 2, old_note_opened: 0, note_created: 0 };
+  days[13] = { date: "2026-11-12", note_captured: 1, old_note_opened: 1, note_created: 0 };
   const zeros = days.slice(0, 12).map((d) => `${d.date}  0         0`);
   expect(formatStats(days)).toBe(
     [
