@@ -22,7 +22,7 @@
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
 - `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Choosing a search result shows that note read-only in place of today's, until Back or Esc.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
-- Tests are `*.test.ts` beside the code.
+- Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code.
 
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
