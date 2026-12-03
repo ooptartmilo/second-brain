@@ -100,3 +100,21 @@ test("a link that fails to open shows an error and today's note stays", async ()
   expect(screen.getByRole("link", { name: "Some Title" })).toBeTruthy();
   expect(screen.queryByRole("heading")).toBeNull();
 });
+
+test("today's note that fails to load shows an error, and a capture still lands", async () => {
+  const api = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    url === "/api/notes/today" && (init?.method ?? "GET") === "GET"
+      ? new Response("boom", { status: 500 })
+      : api(url, init)) as unknown as typeof fetch;
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("500");
+
+  fireEvent.keyDown(window, { key: CAPTURE_KEY });
+  const box = await screen.findByLabelText("Capture a thought");
+  fireEvent.change(box, { target: { value: "still here" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+
+  expect(await screen.findByText(/still here/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
