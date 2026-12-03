@@ -18,10 +18,10 @@
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
 - `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files, and reads any note by name (`GET /api/note?name=`). A capture (`POST /api/captures`) appends to today's daily note, or to the note on screen by name; it never creates a titled note. The only code that touches the notes folder. Also creates a titled note when a `[[link]]` is followed (`POST /api/notes {title}`), never rewriting one that exists, and owns the title-to-file-name rule. Also the one place a note's created date and the "old" rule live; opening an old note, by name or by a link, records `old_note_opened`.
-- `src/server/search.ts` (new in Phase 2): the search index (the `note_text` table), rebuilt from the files in `createApp` on every start and updated on each capture. The one place the matching rule lives: the trimmed query as a case-insensitive substring, with each note's first matching line.
+- `src/server/search.ts` (new in Phase 2): the search index (the `note_text` table), rebuilt from the files in `createApp` on every start and updated on each capture. The one place the matching rule lives: the trimmed query as a case-insensitive substring, with each note's first matching line. Also answers backlinks from the same `note_text`: every note the API returns carries `backlinks`, the notes whose text has a `[[link]]` (by `links.ts`'s rule) whose title names it (by `notes.ts`'s title-to-name rule).
 - `src/links.ts` (new in Phase 3): the one place the `[[...]]` link rule lives. Pure and import-free, shared by the UI and the server.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Choosing a search result, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
+- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code.
 
@@ -33,7 +33,7 @@
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
   - Events: `note_captured`, `old_note_opened` and `note_created` (the note's id and the local date). `note_created` is a titled note's created date, written once when a link creates it. `bun run stats` reads only `note_captured` and `old_note_opened`.
   - Phase 2: a search index of note text, rebuilt from the files on start and updated on each capture.
-  - Phase 3: links between notes, derived from `[[...]]` in the files and rebuildable from them.
+  - Phase 3: links between notes have no table of their own: backlinks are found at read time from the search index's copy of note text, so they are rebuilt and updated with it.
 - "Old" means a note created more than 7 days before the day it is opened. `old_note_opened` is written at most once per note per day.
 - Resurfacing (Phase 4) picks 3 old notes at random with the local date as the seed, so the list is stable all day and across restarts.
 
@@ -57,5 +57,5 @@ With no data (or no database file yet), it prints 14 zero rows and zero totals, 
 
 ## Decisions deferred
 - Search ranking beyond "contains the word": settle when search results exceed one screen in real use.
-- Watching the notes folder for edits while the app runs: Phase 2 rebuilds the index on start only. Settle if the owner edits files with the app open and misses results.
+- Watching the notes folder for edits while the app runs: Phase 2 rebuilds the index on start only, so backlinks from such edits show after a restart too. Settle if the owner edits files with the app open and misses results.
 - Asking notes with an AI model: a later release, using the Anthropic SDK with `ANTHROPIC_API_KEY`, and a fake in tests.

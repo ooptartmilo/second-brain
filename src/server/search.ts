@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite";
-import type { Note } from "./notes";
+import { splitLinks } from "../links";
+import { type Note, noteNameForTitle } from "./notes";
 
 // The search index: the note_text table, a copy of each note's text taken from the files.
 // This module is the only code that reads or writes it, and the one place the matching rule lives.
+// It also answers backlinks from the same copy, so they are as fresh as search: rebuilt on start, updated on each write.
 
 export type SearchResult = { name: string; line: string };
 
@@ -37,4 +39,15 @@ export function searchNotes(db: Database, query: string): SearchResult[] {
     if (line !== undefined) results.push({ name, line: line.trim() });
   }
   return results;
+}
+
+/**
+ * The names of the notes whose text links to the note called `name`, each once, newest daily notes first.
+ * A link counts when following it would open this note: its title goes through the same title-to-name rule.
+ */
+export function backlinksTo(db: Database, name: string): string[] {
+  const rows = db.query("SELECT name, content FROM note_text ORDER BY name DESC").all() as Note[];
+  return rows
+    .filter((row) => splitLinks(row.content).some((s) => "link" in s && noteNameForTitle(s.link) === name))
+    .map((row) => row.name);
 }

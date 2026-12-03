@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,6 +117,34 @@ test("today's note that fails to load shows an error, and a capture still lands"
 
   expect(await screen.findByText(/still here/)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("following a link just captured shows today's note under its Backlinks, which opens it", async () => {
+  render(<App />);
+  await captureLine("see [[Some Title]]");
+  const today = (await (await globalThis.fetch("/api/notes/today")).json()).name as string; // the real clock's date
+  expect(screen.queryByRole("heading", { name: "Backlinks" })).toBeNull(); // nothing links to today's note
+
+  fireEvent.click(await screen.findByRole("link", { name: "Some Title" }));
+  expect(await screen.findByRole("heading", { name: "Backlinks" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: today }));
+  expect(await screen.findByRole("heading", { name: today })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Some Title" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Backlinks" })).toBeNull();
+});
+
+test("backlinks that can't be read show an error, and the capture still lands", async () => {
+  render(<App />);
+  await screen.findByText(/^# /); // today's note has loaded
+  db.exec("DROP TABLE note_text"); // the server can no longer read backlinks
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await captureLine("kept");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(/- \d\d:\d\d kept/)).toBeTruthy();
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 test("the capture box says which note it saves into, and saves into the note on screen", async () => {

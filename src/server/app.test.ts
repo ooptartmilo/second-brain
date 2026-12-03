@@ -38,7 +38,7 @@ test("a capture is returned at once and shows in today's note", async () => {
   const app = createApp(db, dir, at);
   const res = await capture(app, { text: "hello" });
   expect(res.status).toBe(200);
-  const note = { name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n" };
+  const note = { name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n", backlinks: [] };
   expect(await res.json()).toEqual(note);
   expect(await (await app.request("/api/notes/today")).json()).toEqual(note);
 });
@@ -116,7 +116,7 @@ test("a note opens by name with its full text", async () => {
   await capture(app, { text: "hello" });
   const res = await app.request("/api/note?name=2026-11-12");
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n" });
+  expect(await res.json()).toEqual({ name: "2026-11-12", content: "# 2026-11-12\n\n- 09:05 hello\n", backlinks: [] });
 });
 
 test("a note that does not exist answers 404", async () => {
@@ -229,7 +229,7 @@ test("following a link to a missing note creates it with its header and records 
   try {
     const res = await follow(createApp(db, dir, () => new Date(2026, 10, 12, 23, 30)), "Some Title");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n" });
+    expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n", backlinks: [] });
     expect(readFileSync(join(dir, "notes", "Some Title.md"), "utf8")).toBe("# Some Title\n");
     expect(createdRows()).toEqual([{ note: "Some Title", date: "2026-11-12" }]);
   } finally {
@@ -240,7 +240,7 @@ test("following a link to a missing note creates it with its header and records 
 test("following a link twice changes neither the file nor its created date", async () => {
   await follow(createApp(db, dir, at), "Some Title");
   const res = await follow(createApp(db, dir, () => new Date(2026, 10, 13, 9, 0)), "Some Title");
-  expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n" });
+  expect(await res.json()).toEqual({ name: "Some Title", content: "# Some Title\n", backlinks: [] });
   expect(readFileSync(join(dir, "notes", "Some Title.md"), "utf8")).toBe("# Some Title\n");
   expect(createdRows()).toEqual([{ note: "Some Title", date: "2026-11-12" }]);
 });
@@ -280,6 +280,14 @@ test("a created note is still returned, and logs, when its event can't be record
   }
 });
 
+test("following a link just captured opens its note with today's note under its backlinks", async () => {
+  const app = createApp(db, dir, at);
+  // The capture links to its own note too, so its answer shows it counts the text just saved.
+  const captured = await (await capture(app, { text: "see [[Some Title]] and [[2026-11-12]]" })).json();
+  expect(captured.backlinks).toEqual(["2026-11-12"]);
+  expect((await (await follow(app, "Some Title")).json()).backlinks).toEqual(["2026-11-12"]);
+});
+
 const titledFile = () => join(dir, "notes", "Some Title.md");
 
 test("a capture into a titled note appends the line to it, and search finds it at once", async () => {
@@ -287,7 +295,7 @@ test("a capture into a titled note appends the line to it, and search finds it a
   await follow(app, "Some Title");
   const res = await capture(app, { name: "Some Title", text: "see [[Other]]" });
   expect(res.status).toBe(200);
-  const note = { name: "Some Title", content: "# Some Title\n- 09:05 see [[Other]]\n" };
+  const note = { name: "Some Title", content: "# Some Title\n- 09:05 see [[Other]]\n", backlinks: [] };
   expect(await res.json()).toEqual(note);
   expect(readFileSync(titledFile(), "utf8")).toBe(note.content);
   expect(existsSync(join(dir, "notes", "2026-11-12.md"))).toBe(false);

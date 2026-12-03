@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { lastEventDate, recordEvent, recordEventOncePerDay } from "./db";
 import { appendCapture, createTitledNote, dailyNoteName, isOldNote, listNotes, type Note, NoteNameError, readDailyNote, readNote } from "./notes";
-import { indexNote, rebuildSearchIndex, searchNotes } from "./search";
+import { backlinksTo, indexNote, rebuildSearchIndex, searchNotes } from "./search";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 // `now` is the server's clock; "today" is always the server's local date.
@@ -20,9 +20,19 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
       console.error("note opened, but its old_note_opened event was not recorded:", err);
     }
   };
+  // Every note the API answers with carries its backlinks. A failed read logs and answers `backlinks: null`, so the
+  // note (and a capture that already saved) still comes back.
+  const withBacklinks = (note: Note) => {
+    try {
+      return { ...note, backlinks: backlinksTo(db, note.name) };
+    } catch (err) {
+      console.error("note read, but its backlinks were not read:", err);
+      return { ...note, backlinks: null };
+    }
+  };
   const app = new Hono();
   app.get("/health", (c) => c.text("ok"));
-  app.get("/api/notes/today", (c) => c.json(readDailyNote(dataDir, now())));
+  app.get("/api/notes/today", (c) => c.json(withBacklinks(readDailyNote(dataDir, now()))));
   app.get("/api/note", (c) => {
     const name = c.req.query("name");
     if (!name) return c.json({ error: "name is required" }, 400);
@@ -35,7 +45,7 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
     }
     if (note === null) return c.json({ error: "no such note" }, 404);
     recordIfOld(note, now());
-    return c.json(note);
+    return c.json(withBacklinks(note));
   });
   // Following a [[link]]: the note with that title, created first as an empty note if it has no file yet.
   app.post("/api/notes", async (c) => {
@@ -64,7 +74,7 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
       }
     }
     recordIfOld(note, t);
-    return c.json(note);
+    return c.json(withBacklinks(note));
   });
   app.get("/api/search", (c) => c.json({ results: searchNotes(db, c.req.query("q") ?? "") }));
   // A capture goes into the note named in the body, or into today's note when no name is given.
@@ -93,7 +103,7 @@ export function createApp(db: Database, dataDir: string, now: () => Date = () =>
     } catch (err) {
       console.error("capture saved, but the search index was not updated:", err);
     }
-    return c.json(note);
+    return c.json(withBacklinks(note));
   });
   return app;
 }

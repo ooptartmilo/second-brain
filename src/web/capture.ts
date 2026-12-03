@@ -1,6 +1,7 @@
 // Sends one capture to the server and turns every outcome into a value the screen can show.
 
-export type Note = { name: string; content: string };
+/** A note as the server answers with it. `backlinks` names the notes linking to it; null when they couldn't be read. */
+export type Note = { name: string; content: string; backlinks?: string[] | null };
 
 export type CaptureResult = { ok: true; note: Note } | { ok: false; error: string };
 
