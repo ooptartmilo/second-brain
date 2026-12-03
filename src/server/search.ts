@@ -1,0 +1,40 @@
+import type { Database } from "bun:sqlite";
+import type { Note } from "./notes";
+
+// The search index: the note_text table, a copy of each note's text taken from the files.
+// This module is the only code that reads or writes it, and the one place the matching rule lives.
+
+export type SearchResult = { name: string; line: string };
+
+/** Replaces the whole index with `notes`, so text removed in an editor, or a deleted file, leaves it. */
+export function rebuildSearchIndex(db: Database, notes: Note[]): void {
+  const insert = db.query("INSERT INTO note_text (name, content) VALUES (?, ?)");
+  db.transaction(() => {
+    db.exec("DELETE FROM note_text");
+    for (const n of notes) insert.run(n.name, n.content);
+  })();
+}
+
+/** Puts one note's current text in the index. */
+export function indexNote(db: Database, note: Note): void {
+  db.query(
+    "INSERT INTO note_text (name, content) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET content = excluded.content",
+  ).run(note.name, note.content);
+}
+
+/**
+ * Every note containing `query` (trimmed, case-insensitive substring), with its first matching line.
+ * Newest daily notes first. An empty query matches nothing. Matching is done here in JS, not with SQL LIKE,
+ * because LIKE folds case only for ASCII letters.
+ */
+export function searchNotes(db: Database, query: string): SearchResult[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return [];
+  const rows = db.query("SELECT name, content FROM note_text ORDER BY name DESC").all() as Note[];
+  const results: SearchResult[] = [];
+  for (const { name, content } of rows) {
+    const line = content.split(/\r?\n/).find((l) => l.toLowerCase().includes(q));
+    if (line !== undefined) results.push({ name, line: line.trim() });
+  }
+  return results;
+}

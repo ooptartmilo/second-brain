@@ -29,6 +29,9 @@ export function openDb(path: string): Database {
   for (const [name, type] of ADDED_EVENT_COLUMNS) {
     if (!have.has(name)) db.exec(`ALTER TABLE events ADD COLUMN ${name} ${type};`);
   }
+  // The search index's copy of each note's text. Derived from the files: rebuilt on every start
+  // (src/server/search.ts), so it is safe to lose.
+  db.exec("CREATE TABLE IF NOT EXISTS note_text (name TEXT PRIMARY KEY, content TEXT NOT NULL);");
   return db;
 }
 

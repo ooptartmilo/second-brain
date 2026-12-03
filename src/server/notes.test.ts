@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appendCapture, notePath, readDailyNote } from "./notes";
+import { appendCapture, listNotes, notePath, readDailyNote } from "./notes";
 
 let dir: string;
 const now = new Date(2026, 10, 12, 9, 5); // local time
@@ -56,4 +56,20 @@ test("note paths outside the notes folder are refused", () => {
   expect(() => notePath(dir, "../evil")).toThrow();
   expect(() => notePath(dir, "sub/evil")).toThrow();
   expect(() => notePath(dir, resolve(dir, "evil"))).toThrow();
+});
+
+test("listNotes returns every .md note in the notes folder with its content, and nothing else", () => {
+  mkdirSync(join(dir, "notes", "sub.md"), { recursive: true }); // a folder, not a note
+  writeFileSync(join(dir, "notes", "2026-11-12.md"), "# 2026-11-12\n");
+  writeFileSync(join(dir, "notes", "Recipes.md"), "# Recipes\n");
+  writeFileSync(join(dir, "notes", "todo.txt"), "not a note");
+  const found = listNotes(dir).sort((a, b) => a.name.localeCompare(b.name));
+  expect(found).toEqual([
+    { name: "2026-11-12", content: "# 2026-11-12\n" },
+    { name: "Recipes", content: "# Recipes\n" },
+  ]);
+});
+
+test("listNotes returns no notes when the notes folder doesn't exist yet", () => {
+  expect(listNotes(dir)).toEqual([]);
 });

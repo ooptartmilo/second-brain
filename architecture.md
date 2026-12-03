@@ -18,8 +18,9 @@
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
 - `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files. The only code that touches the notes folder.
+- `src/server/search.ts` (new in Phase 2): the search index (the `note_text` table), rebuilt from the files in `createApp` on every start and updated on each capture. The one place the matching rule lives: the trimmed query as a case-insensitive substring, with each note's first matching line.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box.
+- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` beside the code.
 
