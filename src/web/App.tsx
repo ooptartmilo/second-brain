@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { type Note, submitCapture } from "./capture";
 import { CAPTURE_KEY, isBackKey, isCaptureKey } from "./captureKey";
-import { openNote } from "./note";
+import { loadToday, openNote } from "./note";
 import { type SearchResult, searchNotes } from "./search";
 
 // The home screen: the search box, today's daily note (or a note opened from search, read-only), and the capture box the capture key opens.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null); // shown only while no note is held, so a capture replaces it
   const [capturing, setCapturing] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -22,9 +23,10 @@ export function App() {
   const back = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    fetch("/api/notes/today")
-      .then((res) => res.json())
-      .then((loaded: Note) => setNote((shown) => shown ?? loaded)); // a capture that answered first is newer
+    void loadToday().then((result) => {
+      if (!result.ok) return setLoadError(result.error);
+      setNote((shown) => shown ?? result.note); // a capture that answered first is newer
+    });
   }, []);
 
   useEffect(() => {
@@ -152,6 +154,10 @@ export function App() {
           <h2 style={{ overflowWrap: "anywhere" }}>{opened.name}</h2>
           <pre style={noteText}>{opened.content}</pre>
         </>
+      ) : !note && loadError ? (
+        <p role="alert" style={{ color: "#b00020" }}>
+          {loadError}
+        </p>
       ) : (
         <pre style={noteText}>{note?.content}</pre>
       )}
