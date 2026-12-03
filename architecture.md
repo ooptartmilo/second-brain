@@ -17,18 +17,18 @@
 - Browser UI -> HTTP API under `/api` -> markdown files and one SQLite file.
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files, and reads any note by name (`GET /api/note?name=`). The only code that touches the notes folder. Also creates a titled note when a `[[link]]` is followed (`POST /api/notes {title}`), never rewriting one that exists, and owns the title-to-file-name rule. Also the one place a note's created date and the "old" rule live; opening an old note, by name or by a link, records `old_note_opened`.
+- `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files, and reads any note by name (`GET /api/note?name=`). A capture (`POST /api/captures`) appends to today's daily note, or to the note on screen by name; it never creates a titled note. The only code that touches the notes folder. Also creates a titled note when a `[[link]]` is followed (`POST /api/notes {title}`), never rewriting one that exists, and owns the title-to-file-name rule. Also the one place a note's created date and the "old" rule live; opening an old note, by name or by a link, records `old_note_opened`.
 - `src/server/search.ts` (new in Phase 2): the search index (the `note_text` table), rebuilt from the files in `createApp` on every start and updated on each capture. The one place the matching rule lives: the trimmed query as a case-insensitive substring, with each note's first matching line. Also answers backlinks from the same `note_text`: every note the API returns carries `backlinks`, the notes whose text has a `[[link]]` (by `links.ts`'s rule) whose title names it (by `notes.ts`'s title-to-name rule).
 - `src/links.ts` (new in Phase 3): the one place the `[[...]]` link rule lives. Pure and import-free, shared by the UI and the server.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note read-only in place of today's, until Back or Esc.
+- `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code.
 
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
   - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`. Each capture appends one line: `- HH:MM <text>` (local time). A blank capture is refused and writes nothing.
-  - A titled note (Phase 3) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
+  - A titled note (Phase 3) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`. A capture into it appends the same `- HH:MM <text>` line (local time).
   - A note's created date: the date in a daily note's name; for a titled note, the date it was first created, recorded in SQLite.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
   - Events: `note_captured`, `old_note_opened` and `note_created` (the note's id and the local date). `note_created` is a titled note's created date, written once when a link creates it. `bun run stats` reads only `note_captured` and `old_note_opened`.

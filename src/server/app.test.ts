@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -28,7 +28,7 @@ test("health answers ok", async () => {
 
 const at = () => new Date(2026, 10, 12, 9, 5); // fixed local time, so the tests can't flake at midnight
 const capture = (app: ReturnType<typeof createApp>, body: unknown) =>
-  app.request("/api/notes/today/captures", {
+  app.request("/api/captures", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -286,4 +286,52 @@ test("following a link just captured opens its note with today's note under its 
   const captured = await (await capture(app, { text: "see [[Some Title]] and [[2026-11-12]]" })).json();
   expect(captured.backlinks).toEqual(["2026-11-12"]);
   expect((await (await follow(app, "Some Title")).json()).backlinks).toEqual(["2026-11-12"]);
+});
+
+const titledFile = () => join(dir, "notes", "Some Title.md");
+
+test("a capture into a titled note appends the line to it, and search finds it at once", async () => {
+  const app = createApp(db, dir, at);
+  await follow(app, "Some Title");
+  const res = await capture(app, { name: "Some Title", text: "see [[Other]]" });
+  expect(res.status).toBe(200);
+  const note = { name: "Some Title", content: "# Some Title\n- 09:05 see [[Other]]\n", backlinks: [] };
+  expect(await res.json()).toEqual(note);
+  expect(readFileSync(titledFile(), "utf8")).toBe(note.content);
+  expect(existsSync(join(dir, "notes", "2026-11-12.md"))).toBe(false);
+  expect(await (await app.request("/api/search?q=see [[other")).json()).toEqual({
+    results: [{ name: "Some Title", line: "- 09:05 see [[Other]]" }],
+  });
+});
+
+test("bun run stats counts a capture into a titled note in today's captured, by local date", async () => {
+  // In Los Angeles, 23:30 on the 12th is the 13th in UTC.
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const today = new Date(2026, 10, 12, 23, 30);
+    const app = createApp(db, dir, () => today);
+    await follow(app, "Some Title");
+    await capture(app, { name: "Some Title", text: "one" });
+    expect(db.query("SELECT note, date FROM events WHERE type = 'note_captured'").all()).toEqual([
+      { note: "Some Title", date: "2026-11-12" },
+    ]);
+    const lines = formatStats(dailyCounts(db, lastDays(today))).split("\n");
+    expect(lines[14]).toBe("2026-11-12  1         0");
+    expect(lines[15]).toBe("captured    total=1 avg_per_day=0.1 days_with_any=1/14");
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+test("a capture into a titled note that is empty, missing or outside the notes folder writes nothing", async () => {
+  const app = createApp(db, dir, at);
+  await follow(app, "Some Title");
+  writeFileSync(join(dir, "secret.md"), "the secret");
+  expect((await capture(app, { name: "Some Title", text: "  " })).status).toBe(400);
+  expect((await capture(app, { name: "Gone", text: "hello" })).status).toBe(404);
+  for (const name of ["../secret", "", 42, null]) expect((await capture(app, { name, text: "hello" })).status).toBe(400);
+  expect(readFileSync(titledFile(), "utf8")).toBe("# Some Title\n");
+  expect(readFileSync(join(dir, "secret.md"), "utf8")).toBe("the secret");
+  expect(readdirSync(join(dir, "notes"))).toEqual(["Some Title.md"]);
+  expect(dailyCounts(db, ["2026-11-12"])[0]?.note_captured).toBe(0);
 });
