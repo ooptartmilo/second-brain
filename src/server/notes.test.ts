@@ -12,6 +12,7 @@ import {
   NoteNameError,
   noteNameForTitle,
   notePath,
+  sameNoteName,
   readDailyNote,
   readNote,
 } from "./notes";
@@ -172,4 +173,42 @@ test("a titled note's created date is the recorded one; a daily note's is its na
   const december = new Date(2026, 11, 3, 12, 0);
   expect(isOldNote("Some Title", december, "2026-11-25")).toBe(true);
   expect(isOldNote("Some Title", december, "2026-11-26")).toBe(false);
+});
+
+// Note names match ignoring case on every OS. These tests write exact-case files, so they mean the same on a
+// case-sensitive file system (Linux CI) as on Windows and macOS.
+const writeTitled = (name: string, content = `# ${name}\n`) => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(dir, "notes", `${name}.md`), content);
+};
+
+test("two note names are the same note when they match ignoring case", () => {
+  expect(sameNoteName("Python", "PYTHON")).toBe(true);
+  expect(sameNoteName("Python", "Pythons")).toBe(false);
+});
+
+test("a note opened by another spelling has the name of its file on disk", () => {
+  writeTitled("Python");
+  expect(readNote(dir, "python")).toEqual({ name: "Python", content: "# Python\n" });
+  expect(readNote(dir, "PYTHON")).toEqual({ name: "Python", content: "# Python\n" });
+});
+
+test("following a link spelled another way opens the note that exists, and writes no second file", () => {
+  writeTitled("Python", "my own words");
+  expect(createTitledNote(dir, "python")).toEqual({ note: { name: "Python", content: "my own words" }, created: false });
+  expect(readdirSync(join(dir, "notes"))).toEqual(["Python.md"]);
+});
+
+test("a capture into a note spelled another way appends to its file", () => {
+  writeTitled("Python");
+  expect(appendCapture(dir, "loops", now, "python")).toEqual({ name: "Python", content: "# Python\n- 09:05 loops\n" });
+  expect(readdirSync(join(dir, "notes"))).toEqual(["Python.md"]);
+});
+
+test("when files differ only in case, a name opens the file it matches exactly", () => {
+  writeTitled("Python");
+  writeTitled("python");
+  if (readdirSync(join(dir, "notes")).length < 2) return; // the file system folds case: there is only one file
+  expect(readNote(dir, "python")?.name).toBe("python");
+  expect(readNote(dir, "Python")?.name).toBe("Python");
 });
