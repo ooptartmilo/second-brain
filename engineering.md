@@ -1,7 +1,7 @@
 # Engineering
 
 - **One command checks everything:** `bun run check` runs type checks and every test. Every change keeps it green.
-- **Tests:** every behavior change comes with a test that fails without it. Tests are `*.test.ts` beside the code they test, run by `bun test`. Server tests use a temporary `DATA_DIR` per test, never the real `data/`.
+- **Tests:** every behavior change comes with a test that fails without it. Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code they test, run by `bun test`. Server tests use a temporary `DATA_DIR` per test, never the real `data/`. Screen tests render the component with `@testing-library/react` on happy-dom: each such file registers happy-dom itself (`GlobalRegistrator`) before importing React and unregisters it afterwards, and answers `fetch` from the real `createApp` over a temporary `DATA_DIR`.
 - **Runs everywhere:** commands and scripts work on Windows, macOS and Linux, and CI runs the checks on Linux and Windows. No bash-only scripts in the app, and no hard-coded paths or path separators (build paths with `node:path`). Tests close every file and database handle before deleting their temporary folders (Windows refuses to delete an open file).
 - **Dependencies:** add one only when it removes real work. Say why in the pull request.
 - **Data:** never commit the `data/` folder. Schema changes are additive. The markdown files are the source of truth: anything in SQLite other than events must be rebuildable from them.
