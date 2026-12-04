@@ -1,0 +1,284 @@
+/* The app's whole look: every colour, font and size is set here. Fonts are bundled (see main.tsx); nothing loads from the network. */
+
+:root {
+  color-scheme: light dark;
+  --page: #faf9f5;
+  --ink: #1f1e1d;
+  --muted: #6b6a65;
+  --rule: #e6e3da;
+  --border: #8f8b80; /* input and keycap edges: 3:1 against the page */
+  --surface: #ffffff;
+  --hover: #f0eee6;
+  --accent: #ae5630; /* the item's #c96442, darkened to pass AA as link text on the page */
+  --danger: #b3261e;
+  --shadow: 0 4px 24px rgba(31, 30, 29, 0.1), 0 1px 3px rgba(31, 30, 29, 0.08);
+  --serif: "Source Serif 4 Variable", Georgia, serif;
+  --sans: "Inter Variable", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #262624;
+    --ink: #f5f4ee;
+    --muted: #a6a39a;
+    --rule: #3a3936;
+    --border: #77746c;
+    --surface: #30302e;
+    --hover: #353532;
+    --accent: #d97757;
+    --danger: #f2b8b5;
+    --shadow: 0 4px 24px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* One centred column. The bottom padding keeps the last lines clear of the docked composer. */
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 10rem;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.app-name {
+  margin: 0 0 1rem;
+  font: 600 0.875rem/1.4 var(--sans);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+h3 {
+  margin: 2rem 0 0.5rem;
+  font: 600 0.8125rem/1.4 var(--sans);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.search {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 1rem;
+}
+
+.search:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+.list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+/* Result, backlink and From-your-past buttons. */
+.row {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row strong {
+  font-weight: 600;
+}
+
+.card {
+  margin-bottom: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.card strong {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.serif {
+  font: 17px/1.6 var(--serif);
+}
+
+.hint {
+  margin: 0.75rem 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.375em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  font: 500 0.75rem/1.6 var(--sans);
+  text-align: center;
+  color: var(--ink);
+}
+
+.back-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.back {
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.back:hover {
+  background: var(--hover);
+}
+
+.back-row .hint {
+  margin: 0;
+}
+
+/* The note as a page: title, then its lines, each capture's time quiet beside it. */
+.note-heading,
+.note-title {
+  font: 600 30px/1.2 var(--serif);
+}
+
+.note-heading {
+  margin: 0.5rem 0 1rem;
+}
+
+.note-text {
+  margin: 1.5rem 0;
+  white-space: normal;
+  font: 17px/1.6 var(--serif);
+}
+
+.note-line {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.note-title {
+  margin-bottom: 0.75rem;
+}
+
+/* A blank line keeps its height, so paragraphs stay apart (the note's last, empty line adds nothing). */
+.note-line:empty:not(:last-child)::before {
+  content: "\200b";
+}
+
+/* In the note's text but not on screen: the `# ` and `- ` marks, and a title line the heading already shows. */
+.kept-hidden {
+  display: none;
+}
+
+.note-time {
+  margin-right: 0.25em; /* with the space the line keeps after the time */
+  font: 0.8125rem var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.note-text a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.note-text a:hover {
+  text-decoration: underline;
+}
+
+.rule {
+  border-top: 1px solid var(--rule);
+  margin-top: 2rem;
+}
+
+/* The capture box, docked at the bottom like a chat composer. */
+.composer {
+  position: fixed;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(720px, calc(100% - 2rem));
+  box-sizing: border-box;
+  padding: 0.75rem 1rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.composer input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  font: 17px/1.5 var(--serif);
+}
+
+.composer input:focus-visible {
+  outline: none; /* the composer's own ring below shows focus */
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.composer .hint,
+.composer .error {
+  margin: 0.25rem 0;
+  font-size: 0.8125rem;
+}

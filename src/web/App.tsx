@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Note, submitCapture } from "./capture";
 import { CAPTURE_KEY, isBackKey, isCaptureKey, isSearchKey, SEARCH_KEY } from "./captureKey";
 import { splitLinks } from "../links";
+import { noteLine } from "./noteLine";
 import { followLink, loadToday, openNote, type OpenResult } from "./note";
 import { loadResurfaced, type ResurfacedResponse } from "./resurfaced";
 import { type SearchResult, searchNotes } from "./search";
@@ -119,7 +120,10 @@ export function App() {
   }
 
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
+    <main className="app">
+      <header>
+        <h1 className="app-name">Second Brain</h1>
+      </header>
       <input
         ref={searchBox}
         type="search"
@@ -132,19 +136,19 @@ export function App() {
           e.preventDefault(); // browsers clear a search box on Escape; the query and its results stay
           e.currentTarget.blur(); // so the app-wide keys work again at once
         }}
-        style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
+        className="search"
       />
       {searchError && (
-        <p role="alert" style={{ color: "#b00020" }}>
+        <p role="alert" className="error">
           {searchError}
         </p>
       )}
-      {query.trim() !== "" && !searchError && results.length === 0 && <p>No notes contain '{query.trim()}'</p>}
+      {query.trim() !== "" && !searchError && results.length === 0 && <p className="hint">No notes contain '{query.trim()}'</p>}
       {results.length > 0 && (
-        <ul style={{ paddingLeft: "1.25rem" }}>
+        <ul className="list">
           {results.map((r) => (
             <li key={r.name}>
-              <button type="button" onClick={() => open(r.name)} style={resultButton}>
+              <button type="button" className="row" onClick={() => open(r.name)}>
                 <strong>{r.name}</strong> {r.line}
               </button>
             </li>
@@ -152,58 +156,60 @@ export function App() {
         </ul>
       )}
       {openError && (
-        <p role="alert" style={{ color: "#b00020" }}>
+        <p role="alert" className="error">
           {openError}
         </p>
       )}
-      <p style={{ color: "#666" }}>
-        Press {SEARCH_KEY} to search, {CAPTURE_KEY} to capture
+      <p className="hint">
+        Press <kbd>{SEARCH_KEY}</kbd> to search, <kbd>{CAPTURE_KEY}</kbd> to capture
       </p>
       {capturing && (
-        <input
-          ref={input}
-          aria-label="Capture a thought"
-          aria-describedby="capture-into"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setError(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void save();
-            if (e.key === "Escape") {
-              setCapturing(false);
-              setError(null); // the message speaks to the open box; it goes when the box does
-            }
-          }}
-          style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
-        />
-      )}
-      {capturing && (
-        <p id="capture-into" style={{ color: "#666", overflowWrap: "anywhere", margin: "0.25rem 0" }}>
-          Into: {opened ? opened.name : "today's note"}
-        </p>
-      )}
-      {error && (
-        <p role="alert" style={{ color: "#b00020" }}>
-          {error}
-        </p>
+        <div className="composer">
+          <input
+            ref={input}
+            aria-label="Capture a thought"
+            aria-describedby="capture-into"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save();
+              if (e.key === "Escape") {
+                setCapturing(false);
+                setError(null); // the message speaks to the open box; it goes when the box does
+              }
+            }}
+          />
+          <p id="capture-into" className="hint">
+            Into: {opened ? opened.name : "today's note"}
+          </p>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <p className="hint">
+            <kbd>Enter</kbd> to save · <kbd>Esc</kbd> to close
+          </p>
+        </div>
       )}
       {!opened && <FromYourPast past={past} onOpen={open} />}
       {opened ? (
         <>
-          <p style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-            <button ref={back} type="button" onClick={backToToday}>
+          <p className="back-row">
+            <button ref={back} type="button" className="back" onClick={backToToday}>
               ← Today's note
             </button>
-            <span style={{ color: "#666" }}>Esc to go back</span>
+            <span className="hint">Esc to go back</span>
           </p>
-          <h2 style={{ overflowWrap: "anywhere" }}>{opened.name}</h2>
-          <NoteText content={opened.content} onFollow={follow} />
+          <h2 className="note-heading">{opened.name}</h2>
+          <NoteText content={opened.content} heading={opened.name} onFollow={follow} />
           <Backlinks names={opened.backlinks} onOpen={open} />
         </>
       ) : !note && loadError ? (
-        <p role="alert" style={{ color: "#b00020" }}>
+        <p role="alert" className="error">
           {loadError}
         </p>
       ) : (
@@ -216,27 +222,43 @@ export function App() {
   );
 }
 
-// A note's text as written, with each [[Title]] shown as a link to that note.
-function NoteText({ content, onFollow }: { content: string; onFollow: (title: string) => void }) {
+// A note's text as written, one line per row: a capture's time quiet beside its text, the `# ` and `- ` marks
+// hidden but kept, so the text on screen is the note exactly. Each [[Title]] is a link to that note. Under a
+// heading, a first `# ` line that says the same name is kept but not shown, so the name appears once.
+function NoteText({ content, heading, onFollow }: { content: string; heading?: string; onFollow: (title: string) => void }) {
   return (
-    <pre style={noteText}>
-      {splitLinks(content).map((s, i) =>
-        "link" in s ? (
-          <a
+    <pre className="note-text">
+      {content.split("\n").map((raw, i) => {
+        const line = noteLine(raw);
+        return [
+          i > 0 && "\n", // between the line blocks, so the text stays the note's own
+          <span
             key={i}
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              onFollow(s.link);
-            }}
-            style={noteLink}
+            className={
+              line.kind !== "title" ? "note-line" : i === 0 && line.text === heading ? "note-line kept-hidden" : "note-line note-title"
+            }
           >
-            {s.link}
-          </a>
-        ) : (
-          s.text
-        ),
-      )}
+            {line.mark && <span className="kept-hidden">{line.mark}</span>}
+            {line.time && <time className="note-time">{line.time}</time>}
+            {splitLinks(line.text).map((s, j) =>
+              "link" in s ? (
+                <a
+                  key={j}
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onFollow(s.link);
+                  }}
+                >
+                  {s.link}
+                </a>
+              ) : (
+                s.text
+              ),
+            )}
+          </span>,
+        ];
+      })}
     </pre>
   );
 }
@@ -246,7 +268,7 @@ function FromYourPast({ past, onOpen }: { past: ResurfacedResponse | null; onOpe
   if (past === null) return null;
   if (!past.ok)
     return (
-      <p role="alert" style={{ color: "#b00020" }}>
+      <p role="alert" className="error">
         {past.error}
       </p>
     );
@@ -255,19 +277,19 @@ function FromYourPast({ past, onOpen }: { past: ResurfacedResponse | null; onOpe
     <section aria-labelledby="from-your-past">
       <h3 id="from-your-past">From your past</h3>
       {n === 0 ? (
-        <p style={{ color: "#666" }}>Old notes will appear here once notes are more than a week old.</p>
+        <p className="hint">Old notes will appear here once notes are more than a week old.</p>
       ) : (
-        <ul style={{ paddingLeft: "1.25rem" }}>
+        <ul className="list">
           {past.notes.map((r) => (
             <li key={r.name}>
-              <button type="button" onClick={() => onOpen(r.name)} style={resultButton}>
-                <strong>{r.name}</strong> {r.line}
+              <button type="button" className="row card" onClick={() => onOpen(r.name)}>
+                <strong>{r.name}</strong> <span className="serif">{r.line}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {n > 0 && n < 3 && <p style={{ color: "#666" }}>Only {n} old {n === 1 ? "note" : "notes"} so far.</p>}
+      {n > 0 && n < 3 && <p className="hint">Only {n} old {n === 1 ? "note" : "notes"} so far.</p>}
     </section>
   );
 }
@@ -276,18 +298,18 @@ function FromYourPast({ past, onOpen }: { past: ResurfacedResponse | null; onOpe
 function Backlinks({ names, onOpen }: { names: string[] | null | undefined; onOpen: (name: string) => void }) {
   if (names === null)
     return (
-      <p role="alert" style={{ color: "#b00020" }}>
+      <p role="alert" className="error">
         Couldn't load backlinks.
       </p>
     );
   if (!names || names.length === 0) return null;
   return (
-    <section aria-labelledby="backlinks">
+    <section aria-labelledby="backlinks" className="rule">
       <h3 id="backlinks">Backlinks</h3>
-      <ul style={{ paddingLeft: "1.25rem" }}>
+      <ul className="list">
         {names.map((name) => (
           <li key={name}>
-            <button type="button" onClick={() => onOpen(name)} style={resultButton}>
+            <button type="button" className="row" onClick={() => onOpen(name)}>
               {name}
             </button>
           </li>
@@ -296,19 +318,3 @@ function Backlinks({ names, onOpen }: { names: string[] | null | undefined; onOp
     </section>
   );
 }
-
-const noteText = { whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" } as const;
-
-const noteLink = { color: "#0645ad", textDecoration: "underline", overflowWrap: "anywhere" } as const;
-
-const resultButton = {
-  width: "100%",
-  textAlign: "left",
-  background: "none",
-  border: 0,
-  padding: "0.25rem 0",
-  font: "inherit",
-  color: "inherit",
-  cursor: "pointer",
-  overflowWrap: "anywhere",
-} as const;

@@ -12,8 +12,11 @@ import { CAPTURE_KEY, SEARCH_KEY } from "./captureKey";
 // The DOM exists only in this file: register it before React and Testing Library load (they read
 // `document` and `window` when imported), and unregister it after, so other test files never see it.
 GlobalRegistrator.register();
-const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { App } = await import("./App");
+
+// The note on screen as text: its lines are styled in parts, so one line is no longer one text node.
+const noteShown = () => document.querySelector("pre")?.textContent ?? "";
 
 let dir: string;
 let db: Database;
@@ -65,7 +68,7 @@ test("a [[link]] in today's note shows as a link that opens its note, and Esc or
 
   fireEvent.click(link);
   expect(await screen.findByRole("heading", { name: "Some Title" })).toBeTruthy();
-  expect(screen.getByText("# Some Title")).toBeTruthy();
+  expect(noteShown()).toMatch(/^# Some Title\n/);
 
   fireEvent.keyDown(window, { key: "Escape" });
   expect(await screen.findByRole("link", { name: "Some Title" })).toBeTruthy();
@@ -136,13 +139,13 @@ test("following a link just captured shows today's note under its Backlinks, whi
 
 test("backlinks that can't be read show an error, and the capture still lands", async () => {
   render(<App />);
-  await screen.findByText(/^# /); // today's note has loaded
+  await waitFor(() => expect(noteShown()).toMatch(/^# /)); // today's note has loaded
   db.exec("DROP TABLE note_text"); // the server can no longer read backlinks
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
     await captureLine("kept");
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(/- \d\d:\d\d kept/)).toBeTruthy();
+    expect(noteShown()).toMatch(/- \d\d:\d\d kept/);
   } finally {
     logged.mockRestore();
   }
@@ -223,7 +226,7 @@ test("From your past that fails to load shows an error, and today's note and a c
     url === "/api/resurfaced" ? new Response("boom", { status: 500 }) : api(url, init)) as unknown as typeof fetch;
   render(<App />);
   expect(await screen.findByRole("alert")).toBeTruthy();
-  await screen.findByText(/^# /); // today's note
+  await waitFor(() => expect(noteShown()).toMatch(/^# /)); // today's note
   await captureLine("still works");
   expect(await screen.findByText(/still works/)).toBeTruthy();
 });
@@ -233,7 +236,7 @@ const pressKey = (key: string) => fireEvent.keyDown(document.activeElement ?? do
 
 test("s jumps into search, keeping and selecting its text, without typing into it", async () => {
   render(<App />);
-  expect(screen.getByText(/Press s to search, c to capture/)).toBeTruthy();
+  expect(screen.getByText((_, el) => el?.tagName === "P" && /Press s to search, c to capture/.test(el.textContent ?? ""))).toBeTruthy();
   const box = screen.getByLabelText("Search notes") as HTMLInputElement;
   fireEvent.change(box, { target: { value: "zebra" } });
   await screen.findByText("No notes contain 'zebra'");
@@ -271,4 +274,29 @@ test("Escape in search leaves the box with its results kept, and c then opens ca
 
   pressKey(CAPTURE_KEY);
   expect(await screen.findByLabelText("Capture a thought")).toBeTruthy();
+});
+
+// The note's lines as shown: each line without its kept-hidden parts (the `# `/`- ` marks), and without a title line the heading repeats.
+function linesOnScreen() {
+  return [...document.querySelectorAll("pre .note-line:not(.kept-hidden)")].map((line) => {
+    const shown = line.cloneNode(true) as Element;
+    shown.querySelectorAll(".kept-hidden").forEach((e) => e.remove());
+    return shown.textContent;
+  });
+}
+
+test("an opened note leaves out only a first title line that repeats its heading", async () => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(dir, "notes", "Trip plan.md"), "# Trip plan\n\nIntro line.\n\n# Packing\n- 12:00 boots\n");
+  render(<App />);
+  await captureLine("see [[Trip plan]] and [[Q: pricing?]]");
+
+  fireEvent.click(await screen.findByRole("link", { name: "Trip plan" }));
+  await screen.findByRole("heading", { name: "Trip plan" });
+  expect(linesOnScreen()).toEqual(["", "Intro line.", "", "Packing", "12:00 boots", ""]);
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("link", { name: "Q: pricing?" }));
+  await screen.findByRole("heading", { name: "Q- pricing-" }); // the file's name; its title says what was typed
+  expect(linesOnScreen()).toEqual(["Q: pricing?", ""]);
 });

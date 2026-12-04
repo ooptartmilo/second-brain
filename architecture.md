@@ -22,6 +22,8 @@
 - `src/links.ts` (new in Phase 3): the one place the `[[...]]` link rule lives. Pure and import-free, shared by the UI and the server.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
 - `src/web/`: the React UI. `App.tsx` is the home screen: the search box, then "From your past" (today's 3 old notes, each opening like a search result), then today's daily note with the capture box. Under the note shown, its Backlinks list. Choosing a search result, a backlink, or a `[[link]]` in the note shown, shows that note in place of today's, until Back or Esc. The capture box saves into the note on screen and says which one.
+- `src/web/styles.css`: the one place the look lives (colours for light and dark by `prefers-color-scheme`, fonts, sizes); `App.tsx` uses its class names and sets no inline styles. `src/web/main.tsx` imports it and the two bundled fonts (Source Serif 4 for note text, Inter for controls, from `@fontsource-variable/*`), so no font is fetched from outside.
+- `src/web/noteLine.ts`: cuts a note line into its mark, `HH:MM` time and text, only so the note shows as a page (title, then lines with a quiet time). It reads the line shapes `notes.ts` writes without owning them; a line it doesn't recognise shows as plain text.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (or `*.test.tsx` for screen tests) beside the code.
 
