@@ -17,10 +17,14 @@ export function dailyNoteName(now: Date): string {
 /** A note's created date, `YYYY-MM-DD` (architecture.md, Data): for a daily note, the date in its name; for any other
  * name, `recorded`, the date the caller found in its `note_created` event (null when it has none, e.g. made by hand). */
 export function noteCreatedDate(name: string, recorded: string | null = null): string | null {
+  return isDailyNoteName(name) ? name : recorded;
+}
+
+/** Whether `name` is a daily note's name: a real local date, `YYYY-MM-DD`. */
+export function isDailyNoteName(name: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(name);
-  if (!m) return recorded;
   // round-trip, so a name like 2026-13-45 that is not a real date is not a daily note
-  return dailyNoteName(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === name ? name : recorded;
+  return m !== null && dailyNoteName(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === name;
 }
 
 /** Old means created more than 7 days before `today`, by local dates (architecture.md). A note with no created date is not old. */

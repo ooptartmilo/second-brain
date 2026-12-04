@@ -30,7 +30,7 @@ const writeNote = (name: string, content: string) => {
 const search = async (app: ReturnType<typeof createApp>, q: string) => {
   const res = await app.request(`/api/search?q=${encodeURIComponent(q)}`);
   expect(res.status).toBe(200);
-  return (await res.json()).results as { name: string; line: string }[];
+  return (await res.json()).results as { name: string; lines: string[] }[];
 };
 const capture = (app: ReturnType<typeof createApp>, text: string) =>
   app.request("/api/captures", {
@@ -39,15 +39,47 @@ const capture = (app: ReturnType<typeof createApp>, text: string) =>
     body: JSON.stringify({ text }),
   });
 
-test("a word in several notes lists each with its matching line, and leaves out notes without it", async () => {
+test("a word in several notes lists each with its matching lines, and leaves out notes without it", async () => {
   writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 bought milk\n- 08:30 garden plans\n");
   writeNote("2026-11-11", "# 2026-11-11\n\n- 10:00 nothing here\n");
   writeNote("Recipes", "# Recipes\n\nPancakes need milk and eggs.\r\n");
   const results = await search(createApp(db, dir, at), "milk");
   expect(results).toEqual([
-    { name: "Recipes", line: "Pancakes need milk and eggs." },
-    { name: "2026-11-10", line: "- 08:00 bought milk" },
+    { name: "2026-11-10", lines: ["- 08:00 bought milk"] },
+    { name: "Recipes", lines: ["Pancakes need milk and eggs."] },
   ]);
+});
+
+test("every matching line of a note is returned, in file order and whatever its case", async () => {
+  writeNote("2026-12-02", "# 2026-12-02\n\n- 08:00 a bow and arrow\n- 09:00 nothing\n- 10:00 Take a BOW\n");
+  expect(await search(createApp(db, dir, at), "bow")).toEqual([
+    { name: "2026-12-02", lines: ["- 08:00 a bow and arrow", "- 10:00 Take a BOW"] },
+  ]);
+});
+
+test("daily notes come newest first, then titled notes by name, each with its lines in file order", async () => {
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 tea one\n- 09:00 tea two\n");
+  writeNote("Zeta", "# Zeta\n\nmint tea\n");
+  writeNote("2026-11-12", "# 2026-11-12\n\n- 07:00 tea\n");
+  writeNote("Alpha", "# Alpha\n\ngreen tea\nblack TEA\n");
+  expect(await search(createApp(db, dir, at), "tea")).toEqual([
+    { name: "2026-11-12", lines: ["- 07:00 tea"] },
+    { name: "2026-11-10", lines: ["- 08:00 tea one", "- 09:00 tea two"] },
+    { name: "Alpha", lines: ["green tea", "black TEA"] },
+    { name: "Zeta", lines: ["mint tea"] },
+  ]);
+});
+
+test("a header line counts only as the only match in a titled note", async () => {
+  writeNote("Bow Ties", "# Bow Ties\n\nknots and silk\n");
+  writeNote("Bow", "# Bow\n\n- 08:00 bow again\n");
+  writeNote("2026-12-02", "# 2026-12-02\n\n- 08:00 nothing\n");
+  const app = createApp(db, dir, at);
+  expect(await search(app, "bow")).toEqual([
+    { name: "Bow", lines: ["- 08:00 bow again"] },
+    { name: "Bow Ties", lines: ["# Bow Ties"] },
+  ]);
+  expect(await search(app, "2026-12")).toEqual([]); // a daily note's date header alone
 });
 
 test("a word in no note gives no results", async () => {
@@ -58,7 +90,7 @@ test("a word in no note gives no results", async () => {
 test("search ignores letter case", async () => {
   const app = createApp(db, dir, at);
   await capture(app, "Hello World");
-  const found = [{ name: "2026-11-12", line: "- 09:05 Hello World" }];
+  const found = [{ name: "2026-11-12", lines: ["- 09:05 Hello World"] }];
   expect(await search(app, "hello")).toEqual(found);
   expect(await search(app, "WORLD")).toEqual(found);
 });
@@ -67,7 +99,7 @@ test("a capture is found at once, without a restart", async () => {
   const app = createApp(db, dir, at);
   expect(await search(app, "kiwi")).toEqual([]);
   await capture(app, "eat a kiwi");
-  expect(await search(app, "kiwi")).toEqual([{ name: "2026-11-12", line: "- 09:05 eat a kiwi" }]);
+  expect(await search(app, "kiwi")).toEqual([{ name: "2026-11-12", lines: ["- 09:05 eat a kiwi"] }]);
 });
 
 test("a note edited while the app was stopped is found by its new text, not the removed text", async () => {
@@ -77,7 +109,7 @@ test("a note edited while the app was stopped is found by its new text, not the 
   writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 newword\n"); // edited in a text editor
   db = openDb(join(dir, "app.db")); // the app starts again
   const app = createApp(db, dir, at);
-  expect(await search(app, "newword")).toEqual([{ name: "2026-11-10", line: "- 08:00 newword" }]);
+  expect(await search(app, "newword")).toEqual([{ name: "2026-11-10", lines: ["- 08:00 newword"] }]);
   expect(await search(app, "oldword")).toEqual([]);
 });
 
@@ -118,16 +150,17 @@ test("a capture still succeeds, and logs, when the search index can't be updated
   }
 });
 
-test("with 1,000 notes on disk, a search returns within 500 ms", async () => {
+test("with 1,000 notes on disk, a search returns within 500 ms, however many lines match", async () => {
   mkdirSync(notes(), { recursive: true });
   const day = new Date(2024, 0, 1);
   const expected: string[] = [];
+  const quokkas = ["- 18:00 the quokka was here", "- 18:30 a quokka again", "- 19:00 Quokka, once more"];
   for (let i = 0; i < 1000; i++) {
     const name = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
     const lines = [`# ${name}`, ""];
     for (let j = 0; j < 20; j++) lines.push(`- 09:${String(j).padStart(2, "0")} thought number ${j} about the day`);
     if (i % 250 === 7) {
-      lines.push("- 18:00 the quokka was here");
+      lines.push(...quokkas);
       expected.push(name);
     }
     writeFileSync(join(notes(), `${name}.md`), `${lines.join("\n")}\n`);
@@ -139,7 +172,13 @@ test("with 1,000 notes on disk, a search returns within 500 ms", async () => {
   const took = performance.now() - start;
   expect(took).toBeLessThan(500);
   expect(results.map((r) => r.name)).toEqual(expected.reverse());
-  expect(results.every((r) => r.line === "- 18:00 the quokka was here")).toBe(true);
+  expect(results.map((r) => r.lines)).toEqual(expected.map(() => quokkas));
+
+  const startAll = performance.now();
+  const all = await search(app, "thought"); // 20 lines in every note
+  expect(performance.now() - startAll).toBeLessThan(500);
+  expect(all).toHaveLength(1000);
+  expect(all.every((r) => r.lines.length === 20)).toBe(true);
 });
 
 const backlinks = async (app: ReturnType<typeof createApp>, name: string) => {

@@ -7,7 +7,7 @@ import { followLink, loadToday, openNote, type OpenResult } from "./note";
 import { loadResurfaced, type ResurfacedResponse } from "./resurfaced";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box (the search key jumps into it, Escape leaves it), "From your past" (today's old notes), today's daily note (or a note opened from search
+// The home screen: the search box (the search key jumps into it, Escape leaves it) with its results grouped by note, "From your past" (today's old notes), today's daily note (or a note opened from search
 // or a [[link]]), and the capture box the capture key opens, which saves into the note on screen. Notes are only ever appended to, never edited.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
@@ -144,17 +144,7 @@ export function App() {
         </p>
       )}
       {query.trim() !== "" && !searchError && results.length === 0 && <p className="hint">No notes contain '{query.trim()}'</p>}
-      {results.length > 0 && (
-        <ul className="list">
-          {results.map((r) => (
-            <li key={r.name}>
-              <button type="button" className="row" onClick={() => open(r.name)}>
-                <strong>{r.name}</strong> {r.line}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {results.length > 0 && <SearchResults key={query.trim()} results={results} onOpen={open} />}
       {openError && (
         <p role="alert" className="error">
           {openError}
@@ -260,6 +250,50 @@ function NoteText({ content, heading, onFollow }: { content: string; heading?: s
         ];
       })}
     </pre>
+  );
+}
+
+// Search results grouped by note: its name once, then each matching line, each opening the note. A note's lines fold
+// after 5 behind a "Show N more" control. Keyed by the query, so a new query folds them again and a refresh keeps them.
+function SearchResults({ results, onOpen }: { results: SearchResult[]; onOpen: (name: string) => void }) {
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  return (
+    <ul className="list results">
+      {results.map((r) => {
+        const all = unfolded.has(r.name);
+        return (
+          <li key={r.name}>
+            <strong className="result-name">{r.name}</strong>
+            <ul className="list">
+              {(all ? r.lines : r.lines.slice(0, 5)).map((line, i) => (
+                <li key={i}>
+                  <button type="button" className="row" onClick={() => onOpen(r.name)}>
+                    <LineText raw={line} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!all && r.lines.length > 5 && (
+              <button type="button" className="more" onClick={() => setUnfolded((u) => new Set(u).add(r.name))}>
+                Show {r.lines.length - 5} more
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// One note line as reading text, for a line shown outside its note: the time quiet, the `# ` and `- ` marks left out,
+// each [[Title]] as its plain title (it sits inside a button, so it can't be a link of its own).
+function LineText({ raw }: { raw: string }) {
+  const line = noteLine(raw);
+  return (
+    <>
+      {line.time && <time className="note-time">{line.time}</time>}
+      <span className="serif">{splitLinks(line.text).map((s) => ("link" in s ? s.link : s.text)).join("")}</span>
+    </>
   );
 }
 
