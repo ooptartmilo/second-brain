@@ -30,8 +30,10 @@ Today's tools fail at both ends: capture is scattered, and nothing comes back un
 - **Signal:** notes captured per day, and distinct notes older than 7 days opened per day.
 - **Command:** `bun run stats` prints the last 14 days, one row per day with `captured` and `old_opened` counts, then two summary lines: `captured total=<n> avg_per_day=<x.x> days_with_any=<d>/14` and `old_opened total=<n> days_with_any=<d>/14`. Phase 1 builds this command.
 - **Threshold:** captured `avg_per_day` at least 3.0 with `days_with_any` at least 10/14, and old_opened `days_with_any` at least 7/14.
-- **Window:** 14 days, starting the day the last phase of this release merges.
-- **Wrong if:** captures stop for 3 or more days in a row in the first week (the owner is back to Slack-to-myself), or old_opened is 0 for the last 7 days of the window (resurfaced notes are being ignored).
+- **Window:** two 14-day windows, because old notes only exist once notes are more than 7 days old.
+  - **Capture:** 2026-12-03 to 2026-12-16, starting the day the last phase merged. Judged by `bun run stats` run on 2026-12-16 (its `captured` line).
+  - **Old notes opened:** 2026-12-10 to 2026-12-23, starting the first day any note is older than 7 days. Judged by `bun run stats` run on 2026-12-23 (its `old_opened` line).
+- **Wrong if:** captures stop for 3 or more days in a row in the first week of the capture window (the owner is back to Slack-to-myself), or old_opened is 0 for the last 7 days of the old-notes window (resurfaced notes are being ignored).
 
 ## Outcome
 
