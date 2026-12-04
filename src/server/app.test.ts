@@ -336,6 +336,15 @@ test("a capture into a titled note that is empty, missing or outside the notes f
   expect(dailyCounts(db, ["2026-11-12"])[0]?.note_captured).toBe(0);
 });
 
+test("an old titled note opened by other spellings the same day counts once, under its file's name", async () => {
+  await follow(createApp(db, dir, () => new Date(2026, 10, 12, 9, 0)), "Python");
+  const app = createApp(db, dir, () => new Date(2026, 10, 20, 9, 0));
+  for (const name of ["python", "PYTHON"]) expect((await app.request(`/api/note?name=${name}`)).status).toBe(200);
+  expect(db.query("SELECT note FROM events WHERE type = 'old_note_opened'").all()).toEqual([{ note: "Python" }]);
+  await follow(app, "pYTHON");
+  expect(db.query("SELECT note FROM events WHERE type = 'old_note_opened'").all()).toEqual([{ note: "Python" }]);
+});
+
 type Picked = { name: string; line: string }[];
 const resurfaced = async (app: ReturnType<typeof createApp>) => ((await (await app.request("/api/resurfaced")).json()) as { notes: Picked }).notes;
 const tenDaysAgo = () => new Date(2026, 9, 31, 9, 0); // 2026-10-31, against `at`'s 2026-11-12

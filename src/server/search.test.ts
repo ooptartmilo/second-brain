@@ -179,3 +179,20 @@ test("a link counts for the note following it opens, so [[a/b]] is a backlink of
   writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 [[a/b]]\n");
   expect(await backlinks(createApp(db, dir, at), "a-b")).toEqual(["2026-11-10"]);
 });
+
+test("links spelled in different case are all backlinks of one note, however it is opened", async () => {
+  writeNote("Python", "# Python\n");
+  writeNote("2026-11-10", "# 2026-11-10\n\n- 08:00 read [[Python]]\n");
+  writeNote("2026-11-11", "# 2026-11-11\n\n- 10:00 more [[python]]\n");
+  const app = createApp(db, dir, at);
+  const expected = { name: "Python", content: "# Python\n", backlinks: ["2026-11-11", "2026-11-10"] };
+  for (const title of ["python", "Python"]) {
+    const res = await app.request("/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    expect(await res.json()).toEqual(expected);
+  }
+  expect(await (await app.request("/api/note?name=PYTHON")).json()).toEqual(expected);
+});
