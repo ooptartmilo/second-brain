@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 
@@ -28,6 +29,29 @@ export function isOldNote(name: string, today: Date, recorded: string | null = n
   if (created === null) return false;
   // calendar arithmetic on local dates, so DST days and month ends are right; YYYY-MM-DD strings compare as dates
   return created < dailyNoteName(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
+}
+
+/** A note shown on the home screen from the past: its name and its first non-header line. */
+export type Resurfaced = { name: string; line: string };
+
+/** Up to 3 of the notes that are old on `today`, each with its first non-header line. Picked at random with the
+ * local date as the seed (architecture.md): each old note is ranked by a hash of the date and its name, so the pick is
+ * the same all local day and across restarts whatever order the notes come in, and a fresh draw the next day.
+ * `recorded` is a note's `note_created` date, as for isOldNote. Only reads. */
+export function resurfaceOldNotes(notes: Note[], today: Date, recorded: (name: string) => string | null): Resurfaced[] {
+  const day = dailyNoteName(today);
+  const rank = (name: string) => createHash("sha256").update(`${day}\n${name}`).digest("hex");
+  return notes
+    .filter((n) => isOldNote(n.name, today, recorded(n.name)))
+    .map((n) => ({ note: n, rank: rank(n.name) }))
+    .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0))
+    .slice(0, 3)
+    .map(({ note }) => ({ name: note.name, line: firstLine(note.content) }));
+}
+
+/** A note's first line that is not blank and not a `#` header, trimmed; "" when it has none. */
+function firstLine(content: string): string {
+  return content.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("#")) ?? "";
 }
 
 /** `HH:MM`, local, 24-hour. */

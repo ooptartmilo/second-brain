@@ -15,6 +15,7 @@ import {
   sameNoteName,
   readDailyNote,
   readNote,
+  resurfaceOldNotes,
 } from "./notes";
 
 let dir: string;
@@ -211,4 +212,33 @@ test("when files differ only in case, a name opens the file it matches exactly",
   if (readdirSync(join(dir, "notes")).length < 2) return; // the file system folds case: there is only one file
   expect(readNote(dir, "python")?.name).toBe("python");
   expect(readNote(dir, "Python")?.name).toBe("Python");
+});
+
+const daily = (name: string, body = "- 09:00 old thought\n") => ({ name, content: `# ${name}\n\n${body}` });
+const none = () => null;
+
+test("resurfacing picks at most 3 notes, all old, the same for the same day whatever order they come in", () => {
+  const old = Array.from({ length: 10 }, (_, i) => daily(`2026-10-${String(i + 10).padStart(2, "0")}`));
+  const recent = [daily("2026-11-05"), daily("2026-11-12")];
+  const picked = resurfaceOldNotes([...recent, ...old], now, none);
+  expect(picked).toHaveLength(3);
+  for (const p of picked) expect(old.map((n) => n.name)).toContain(p.name);
+  expect(resurfaceOldNotes([...old].reverse().concat(recent), new Date(2026, 10, 12, 23, 59), none)).toEqual(picked);
+});
+
+test("a resurfaced note shows its first line that is neither blank nor a header, or nothing", () => {
+  const notes = [
+    daily("2026-10-01", "\n  ## Sub\n  - 09:00 first  \r\n- 10:00 second\n"),
+    { name: "2026-10-02", content: "# 2026-10-02\n" },
+  ];
+  expect(resurfaceOldNotes(notes, now, none).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+    { name: "2026-10-01", line: "- 09:00 first" },
+    { name: "2026-10-02", line: "" },
+  ]);
+});
+
+test("a titled note resurfaces when created more than 7 days ago, not when created today or with no created date", () => {
+  const notes = ["Long Ago", "Made Today", "By Hand"].map((name) => ({ name, content: `# ${name}\n\n- 09:00 x\n` }));
+  const recorded = (name: string) => ({ "Long Ago": "2026-11-02", "Made Today": "2026-11-12" })[name] ?? null;
+  expect(resurfaceOldNotes(notes, now, recorded)).toEqual([{ name: "Long Ago", line: "- 09:00 x" }]);
 });
