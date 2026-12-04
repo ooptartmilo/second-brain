@@ -11,5 +11,5 @@
 - **Event and status names live in one list** (`EVENT_TYPES` in `src/server/db.ts`); code imports it rather than typing the strings.
 - **Secrets:** read from the environment; `.env.example` lists every variable with a fake value. The app needs none to start or to pass `bun run check`.
 - **No outside network calls** in this release. A change that adds one is out of scope.
-- **UI:** every screen works at 390 px wide; every action is reachable by keyboard; the capture key never fires while a text field has focus.
+- **UI:** every screen works at 390 px wide; every action is reachable by keyboard; the app-wide keys (capture, search, back; `src/web/captureKey.ts`) never fire while a text field has focus.
 - **Small changes:** one outcome per pull request.

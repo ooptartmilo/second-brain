@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import { createApp } from "../server/app";
 import { openDb } from "../server/db";
 import { dailyNoteName } from "../server/notes";
-import { CAPTURE_KEY } from "./captureKey";
+import { CAPTURE_KEY, SEARCH_KEY } from "./captureKey";
 
 // The DOM exists only in this file: register it before React and Testing Library load (they read
 // `document` and `window` when imported), and unregister it after, so other test files never see it.
@@ -226,4 +226,49 @@ test("From your past that fails to load shows an error, and today's note and a c
   await screen.findByText(/^# /); // today's note
   await captureLine("still works");
   expect(await screen.findByText(/still works/)).toBeTruthy();
+});
+
+// Keys go to the focused element, as a browser sends them, so the "not while a text field has focus" rule is exercised.
+const pressKey = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+test("s jumps into search, keeping and selecting its text, without typing into it", async () => {
+  render(<App />);
+  expect(screen.getByText(/Press s to search, c to capture/)).toBeTruthy();
+  const box = screen.getByLabelText("Search notes") as HTMLInputElement;
+  fireEvent.change(box, { target: { value: "zebra" } });
+  await screen.findByText("No notes contain 'zebra'");
+  box.blur();
+
+  expect(pressKey(SEARCH_KEY)).toBe(false); // default prevented: no "s" is typed
+  expect(document.activeElement).toBe(box);
+  expect(box.value).toBe("zebra");
+  expect([box.selectionStart, box.selectionEnd]).toEqual([0, 5]);
+});
+
+test("s typed in the capture box stays there", async () => {
+  render(<App />);
+  pressKey(CAPTURE_KEY);
+  const box = await screen.findByLabelText("Capture a thought");
+  expect(document.activeElement).toBe(box);
+  expect(pressKey(SEARCH_KEY)).toBe(true); // not prevented: the browser types the "s"
+  expect(document.activeElement).toBe(box);
+});
+
+test("Escape in search leaves the box with its results kept, and c then opens capture", async () => {
+  render(<App />);
+  await captureLine("saw a zebra today");
+  await screen.findByText(/saw a zebra today/); // saved: today's note shows it
+  pressKey(SEARCH_KEY);
+  const box = screen.getByLabelText("Search notes") as HTMLInputElement;
+  expect(document.activeElement).toBe(box);
+  fireEvent.change(box, { target: { value: "zebra" } });
+  await screen.findByRole("button", { name: /saw a zebra today/ });
+
+  expect(pressKey("Escape")).toBe(false); // default prevented: the browser doesn't clear the box
+  expect(document.activeElement).not.toBe(box);
+  expect(box.value).toBe("zebra");
+  expect(screen.getByRole("button", { name: /saw a zebra today/ })).toBeTruthy();
+
+  pressKey(CAPTURE_KEY);
+  expect(await screen.findByLabelText("Capture a thought")).toBeTruthy();
 });

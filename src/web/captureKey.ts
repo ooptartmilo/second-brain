@@ -1,5 +1,6 @@
-// The app-wide keys: the one that opens the capture box, and the one that goes back to today's note.
+// The app-wide keys: the one that opens the capture box, the one that jumps into search, and the one that goes back to today's note.
 export const CAPTURE_KEY = "c";
+export const SEARCH_KEY = "s";
 export const BACK_KEY = "Escape";
 
 type KeyPress = {
@@ -22,6 +23,11 @@ const plain = (e: KeyPress, key: string) => e.key === key && !e.ctrlKey && !e.me
 /** True for the capture key alone, and never while a text field has focus. */
 export function isCaptureKey(e: KeyPress): boolean {
   return plain(e, CAPTURE_KEY);
+}
+
+/** True for the search key alone, and never while a text field has focus. */
+export function isSearchKey(e: KeyPress): boolean {
+  return plain(e, SEARCH_KEY);
 }
 
 /** True for the back key alone, and never while a text field has focus. */

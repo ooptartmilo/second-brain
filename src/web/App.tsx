@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { type Note, submitCapture } from "./capture";
-import { CAPTURE_KEY, isBackKey, isCaptureKey } from "./captureKey";
+import { CAPTURE_KEY, isBackKey, isCaptureKey, isSearchKey, SEARCH_KEY } from "./captureKey";
 import { splitLinks } from "../links";
 import { followLink, loadToday, openNote, type OpenResult } from "./note";
 import { loadResurfaced, type ResurfacedResponse } from "./resurfaced";
 import { type SearchResult, searchNotes } from "./search";
 
-// The home screen: the search box, "From your past" (today's old notes), today's daily note (or a note opened from search
+// The home screen: the search box (the search key jumps into it, Escape leaves it), "From your past" (today's old notes), today's daily note (or a note opened from search
 // or a [[link]]), and the capture box the capture key opens, which saves into the note on screen. Notes are only ever appended to, never edited.
 export function App() {
   const [note, setNote] = useState<Note | null>(null);
@@ -16,6 +16,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const saving = useRef(false); // a ref, not state: two Enters in one tick must not both send
   const input = useRef<HTMLInputElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -40,6 +41,12 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isBackKey(e)) return backToToday();
+      if (isSearchKey(e)) {
+        e.preventDefault(); // the key moves the cursor; it is not typed into the box
+        searchBox.current?.focus();
+        searchBox.current?.select(); // the query stays, ready to be typed over
+        return;
+      }
       if (!isCaptureKey(e)) return;
       e.preventDefault();
       setCapturing(true);
@@ -114,11 +121,17 @@ export function App() {
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
       <input
+        ref={searchBox}
         type="search"
         aria-label="Search notes"
         placeholder="Search notes"
         value={query}
         onChange={(e) => void search(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault(); // browsers clear a search box on Escape; the query and its results stay
+          e.currentTarget.blur(); // so the app-wide keys work again at once
+        }}
         style={{ width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
       />
       {searchError && (
@@ -143,7 +156,9 @@ export function App() {
           {openError}
         </p>
       )}
-      <p style={{ color: "#666" }}>Press {CAPTURE_KEY} to capture</p>
+      <p style={{ color: "#666" }}>
+        Press {SEARCH_KEY} to search, {CAPTURE_KEY} to capture
+      </p>
       {capturing && (
         <input
           ref={input}
