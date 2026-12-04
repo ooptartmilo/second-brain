@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { splitLinks } from "../links";
-import { type Note, noteNameForTitle, sameNoteName } from "./notes";
+import { isDailyNoteName, type Note, noteNameForTitle, sameNoteName } from "./notes";
 
 // The search index: the note_text table, a copy of each note's text taken from the files.
 // This module is the only code that reads or writes it, and the one place the matching rule lives.
 // It also answers backlinks from the same copy, so they are as fresh as search: rebuilt on start, updated on each write.
 
-export type SearchResult = { name: string; line: string };
+/** A note that matched, and every one of its lines that did, trimmed, in file order. */
+export type SearchResult = { name: string; lines: string[] };
 
 /** Replaces the whole index with `notes`, so text removed in an editor, or a deleted file, leaves it. */
 export function rebuildSearchIndex(db: Database, notes: Note[]): void {
@@ -25,20 +26,29 @@ export function indexNote(db: Database, note: Note): void {
 }
 
 /**
- * Every note containing `query` (trimmed, case-insensitive substring), with its first matching line.
- * Newest daily notes first. An empty query matches nothing. Matching is done here in JS, not with SQL LIKE,
- * because LIKE folds case only for ASCII letters.
+ * Every note containing `query` (trimmed, case-insensitive substring), with every matching line. A `# ` header line
+ * counts only when it is the only match in a titled note, so a daily note is never found by its date header alone.
+ * Daily notes come first, newest first, then titled notes by name. An empty query matches nothing. Matching is done
+ * here in JS, not with SQL LIKE, because LIKE folds case only for ASCII letters.
  */
 export function searchNotes(db: Database, query: string): SearchResult[] {
   const q = query.trim().toLowerCase();
   if (q === "") return [];
-  const rows = db.query("SELECT name, content FROM note_text ORDER BY name DESC").all() as Note[];
-  const results: SearchResult[] = [];
+  const rows = db.query("SELECT name, content FROM note_text").all() as Note[];
+  const found: (SearchResult & { daily: boolean })[] = [];
   for (const { name, content } of rows) {
-    const line = content.split(/\r?\n/).find((l) => l.toLowerCase().includes(q));
-    if (line !== undefined) results.push({ name, line: line.trim() });
+    const daily = isDailyNoteName(name);
+    const matching = content.split(/\r?\n/).filter((l) => l.toLowerCase().includes(q)).map((l) => l.trim());
+    const body = matching.filter((l) => !l.startsWith("# ")); // a header, by the same rule the screen styles titles
+    const lines = body.length > 0 || daily ? body : matching;
+    if (lines.length > 0) found.push({ name, lines, daily });
   }
-  return results;
+  return found
+    .sort((a, b) => {
+      if (a.daily !== b.daily) return a.daily ? -1 : 1;
+      return a.daily ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name);
+    })
+    .map(({ name, lines }) => ({ name, lines }));
 }
 
 /**

@@ -255,7 +255,7 @@ test("a note made by following a link is found by search at once", async () => {
   const app = createApp(db, dir, at);
   await follow(app, "Some Title");
   expect(await (await app.request("/api/search?q=some title")).json()).toEqual({
-    results: [{ name: "Some Title", line: "# Some Title" }],
+    results: [{ name: "Some Title", lines: ["# Some Title"] }],
   });
 });
 
@@ -300,7 +300,7 @@ test("a capture into a titled note appends the line to it, and search finds it a
   expect(readFileSync(titledFile(), "utf8")).toBe(note.content);
   expect(existsSync(join(dir, "notes", "2026-11-12.md"))).toBe(false);
   expect(await (await app.request("/api/search?q=see [[other")).json()).toEqual({
-    results: [{ name: "Some Title", line: "- 09:05 see [[Other]]" }],
+    results: [{ name: "Some Title", lines: ["- 09:05 see [[Other]]"] }],
   });
 });
 

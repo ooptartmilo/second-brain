@@ -119,6 +119,38 @@ h3 {
   font-weight: 600;
 }
 
+/* Search results: each note's name once, quiet, above its matching lines; groups set apart. */
+.results > li + li {
+  margin-top: 1rem;
+}
+
+.result-name {
+  display: block;
+  padding: 0 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.results .list {
+  margin: 0;
+}
+
+/* A quiet text button: "Show N more" under a note's folded lines. */
+.more {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  font-size: 0.875rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.more:hover {
+  text-decoration: underline;
+}
+
 .card {
   margin-bottom: 0.5rem;
   padding: 0.75rem 1rem;

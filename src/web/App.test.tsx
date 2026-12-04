@@ -60,6 +60,54 @@ async function captureLine(text: string) {
   fireEvent.keyDown(box, { key: "Enter" });
 }
 
+const searchFor = (q: string) => fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: q } });
+
+test("two matching lines in one note both show under its name, once, and each opens the note", async () => {
+  render(<App />);
+  await captureLine("a bow and arrow");
+  await screen.findByText(/a bow and arrow/);
+  await captureLine("take a bow");
+  await screen.findByText(/take a bow/);
+  const today = (await (await globalThis.fetch("/api/notes/today")).json()).name as string;
+
+  searchFor("bow");
+  expect(await screen.findByRole("button", { name: /a bow and arrow/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /take a bow/ })).toBeTruthy();
+  expect([...document.querySelectorAll(".result-name")].map((e) => e.textContent)).toEqual([today]);
+
+  fireEvent.click(screen.getByRole("button", { name: /take a bow/ }));
+  expect(await screen.findByRole("heading", { name: today })).toBeTruthy();
+});
+
+test("a result line shows like a note line: the time quiet, no `- ` mark, a [[link]] as its plain title", async () => {
+  render(<App />);
+  await captureLine("read [[Bow Tie]]");
+  await screen.findByRole("link", { name: "Bow Tie" });
+
+  searchFor("bow");
+  const result = await screen.findByRole("button", { name: /read Bow Tie/ });
+  expect(result.querySelector("time.note-time")?.textContent).toMatch(/^\d\d:\d\d$/);
+  expect(result.textContent).toMatch(/^\d\d:\d\d read Bow Tie$/);
+  expect(result.querySelector("a")).toBeNull();
+});
+
+test("a note with more than 5 matching lines shows 5 and a control that shows the rest", async () => {
+  render(<App />);
+  for (let i = 1; i <= 7; i++) {
+    await captureLine(`kiwi ${i}`);
+    await screen.findByText(new RegExp(`kiwi ${i}$`));
+  }
+
+  searchFor("kiwi");
+  await screen.findByRole("button", { name: /kiwi 1$/ });
+  expect(screen.getAllByRole("button", { name: /kiwi \d$/ })).toHaveLength(5);
+  expect(screen.queryByRole("button", { name: /kiwi 6$/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+  expect(screen.getAllByRole("button", { name: /kiwi \d$/ })).toHaveLength(7);
+  expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+});
+
 test("a [[link]] in today's note shows as a link that opens its note, and Esc or the back control comes back", async () => {
   render(<App />);
   await captureLine("see [[Some Title]] now");

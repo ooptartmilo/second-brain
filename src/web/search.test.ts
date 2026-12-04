@@ -29,7 +29,7 @@ test("a blank query finds nothing and sends no request", async () => {
 });
 
 test("the query is URL-encoded and the server's results are passed through", async () => {
-  const results = [{ name: "2026-11-12", line: "- 09:05 fish & chips?" }];
+  const results = [{ name: "2026-11-12", lines: ["- 09:05 fish & chips?", "- 10:00 more fish"] }];
   let url = "";
   const send = (async (u: string) => {
     url = u;
