@@ -205,7 +205,7 @@ export function App() {
             <span className="hint">Esc to go back</span>
           </p>
           <h2 className="note-heading">{opened.name}</h2>
-          <NoteText content={opened.content} onFollow={follow} />
+          <NoteText content={opened.content} heading={opened.name} onFollow={follow} />
           <Backlinks names={opened.backlinks} onOpen={open} />
         </>
       ) : !note && loadError ? (
@@ -223,16 +223,22 @@ export function App() {
 }
 
 // A note's text as written, one line per row: a capture's time quiet beside its text, the `# ` and `- ` marks
-// hidden but kept, so the text on screen is the note exactly. Each [[Title]] is a link to that note.
-function NoteText({ content, onFollow }: { content: string; onFollow: (title: string) => void }) {
+// hidden but kept, so the text on screen is the note exactly. Each [[Title]] is a link to that note. Under a
+// heading, a first `# ` line that says the same name is kept but not shown, so the name appears once.
+function NoteText({ content, heading, onFollow }: { content: string; heading?: string; onFollow: (title: string) => void }) {
   return (
     <pre className="note-text">
       {content.split("\n").map((raw, i) => {
         const line = noteLine(raw);
         return [
           i > 0 && "\n", // between the line blocks, so the text stays the note's own
-          <span key={i} className={line.kind === "title" ? "note-line note-title" : "note-line"}>
-            {line.mark && <span className="md-mark">{line.mark}</span>}
+          <span
+            key={i}
+            className={
+              line.kind !== "title" ? "note-line" : i === 0 && line.text === heading ? "note-line kept-hidden" : "note-line note-title"
+            }
+          >
+            {line.mark && <span className="kept-hidden">{line.mark}</span>}
             {line.time && <time className="note-time">{line.time}</time>}
             {splitLinks(line.text).map((s, j) =>
               "link" in s ? (

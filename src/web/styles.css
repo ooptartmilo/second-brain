@@ -210,12 +210,13 @@ kbd {
   margin-bottom: 0.75rem;
 }
 
-/* An opened note's heading already names it, so its own `# Title` line would say it twice. */
-.note-heading + .note-text .note-title {
-  display: none;
+/* A blank line keeps its height, so paragraphs stay apart (the note's last, empty line adds nothing). */
+.note-line:empty:not(:last-child)::before {
+  content: "\200b";
 }
 
-.md-mark {
+/* In the note's text but not on screen: the `# ` and `- ` marks, and a title line the heading already shows. */
+.kept-hidden {
   display: none;
 }
 

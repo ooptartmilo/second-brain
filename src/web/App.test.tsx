@@ -275,3 +275,28 @@ test("Escape in search leaves the box with its results kept, and c then opens ca
   pressKey(CAPTURE_KEY);
   expect(await screen.findByLabelText("Capture a thought")).toBeTruthy();
 });
+
+// The note's lines as shown: each line without its kept-hidden parts (the `# `/`- ` marks), and without a title line the heading repeats.
+function linesOnScreen() {
+  return [...document.querySelectorAll("pre .note-line:not(.kept-hidden)")].map((line) => {
+    const shown = line.cloneNode(true) as Element;
+    shown.querySelectorAll(".kept-hidden").forEach((e) => e.remove());
+    return shown.textContent;
+  });
+}
+
+test("an opened note leaves out only a first title line that repeats its heading", async () => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(dir, "notes", "Trip plan.md"), "# Trip plan\n\nIntro line.\n\n# Packing\n- 12:00 boots\n");
+  render(<App />);
+  await captureLine("see [[Trip plan]] and [[Q: pricing?]]");
+
+  fireEvent.click(await screen.findByRole("link", { name: "Trip plan" }));
+  await screen.findByRole("heading", { name: "Trip plan" });
+  expect(linesOnScreen()).toEqual(["", "Intro line.", "", "Packing", "12:00 boots", ""]);
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("link", { name: "Q: pricing?" }));
+  await screen.findByRole("heading", { name: "Q- pricing-" }); // the file's name; its title says what was typed
+  expect(linesOnScreen()).toEqual(["Q: pricing?", ""]);
+});
