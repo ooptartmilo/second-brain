@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isBackKey, isCaptureKey } from "./captureKey";
+import { isBackKey, isCaptureKey, isSearchKey } from "./captureKey";
 
 const press = (target: object, key = "c", mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) =>
   isCaptureKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods, target: target as EventTarget });
@@ -33,4 +33,20 @@ test("Escape goes back from the page, but not from a text field, and other keys 
   expect(back({ tagName: "DIV", isContentEditable: true })).toBe(false);
   expect(back({ tagName: "BODY" }, "Backspace")).toBe(false);
   expect(back({ tagName: "BODY" }, "Escape", { ctrlKey: true })).toBe(false);
+});
+
+const search = (target: object, key = "s", mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) =>
+  isSearchKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods, target: target as EventTarget });
+
+test("s jumps to search from the page, but not from a text field, and other or modified keys don't", () => {
+  expect(search({ tagName: "BODY" })).toBe(true);
+  expect(search({ tagName: "BUTTON" })).toBe(true);
+  expect(search({ tagName: "INPUT" })).toBe(false);
+  expect(search({ tagName: "TEXTAREA" })).toBe(false);
+  expect(search({ tagName: "DIV", isContentEditable: true })).toBe(false);
+  expect(search({ tagName: "BODY" }, "S")).toBe(false);
+  expect(search({ tagName: "BODY" }, "x")).toBe(false);
+  expect(search({ tagName: "BODY" }, "s", { ctrlKey: true })).toBe(false);
+  expect(search({ tagName: "BODY" }, "s", { metaKey: true })).toBe(false);
+  expect(search({ tagName: "BODY" }, "s", { altKey: true })).toBe(false);
 });
